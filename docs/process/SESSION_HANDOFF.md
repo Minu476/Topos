@@ -1,5 +1,38 @@
 # Session Handoff — Topos (M0–M6 implemented; M8 API-stability scope done; M9 implemented; M10 implemented; M11 phase 1 implemented; published to NuGet)
 
+## Latest consultation — 2026-10-18 (market-turn shape)
+
+Nasser requested a history/latest-commit review and a capability assessment against a NAS100
+chart. Reviewed the complete local commit log and relevant shipped source. HEAD `f124084`
+(2026-10-10) adds only `docs/hindsight_image.png` and `docs/image.png`; its consultation message
+is not an implementation change. The latest code-bearing commit is `9f94fe0` (M13 snapshot
+revision fix). M11 phase 2, M12 and M13 are shipped, superseding this handoff's older status text.
+
+Finding: Topos can represent the inputs and evidence for a market-turn detector, but no such
+detector is implemented in this repo. `TradingLayers` loads pivot properties and degree views,
+then draws bands in generated JavaScript; it creates no incidences. It ignores receive-time
+field `recv_label` and orders by `arrow_time`, so its visualization does not establish online
+detectability. [verified:src=samples/Topos.Samples.TradingLayers/Program.cs]
+
+Proposed consumer direction (consultation only, not an accepted roadmap decision): explicit
+ordered swing/containment relations, numerical price/time features, and candidate/confirmed/
+invalidated turn observations. M12 can retain observation history; M13 can invalidate derived
+results, but its bounded/coalescing feed is not durable market history. Role-aware traversal
+does not evaluate a conjunction of market conditions. LearnableEdge is a sigmoid linear score;
+VectorIndex retrieves supplied vectors, without extracting chart shapes.
+[verified:src=src/Topos.Hypergraph.Living/ObservationChain.cs]
+[verified:src=src/Topos.Hypergraph/HypergraphKernel.cs]
+[verified:src=src/Topos.Hypergraph.Knowledge/DirectedTraversal.cs]
+[verified:src=src/Topos.Hypergraph/LearnableEdge.cs]
+[verified:src=src/Topos.Hypergraph/VectorIndex.cs]
+
+Any predictive claim remains unverified: evaluate with arrival-ordered replay, separate pivot
+occurrence from availability time, measure false alarms and delay on held-out periods, and
+compare against the same detector without graph storage. No implementation changes or tests
+were made/run for this consultation; only this handoff note was added.
+
+---
+
 **Last updated:** 2026-08-04
 **Purpose:** Comprehensive briefing so the next session (in Topos, possibly with a different
 agent) can resume without re-deriving context. **This is the first document to read.**

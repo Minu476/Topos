@@ -1,0 +1,24 @@
+[mcp_servers.fsde]
+command = "dotnet"
+args = [
+    "run",
+    "--project",
+    "/Users/nassertowfigh/Projects/FSDE/src/Fsde.McpServer/Fsde.McpServer.csproj",
+    "-c",
+    "Release",
+    "--no-build",
+]
+
+[mcp_servers.fsde.env]
+FSDE_MCP_PROFILE = "claude-code"
+
+[mcp_servers.topos]
+command = "dotnet"
+args = [
+    "run",
+    "--project",
+    "/Users/nassertowfigh/Projects/Topos/src/Topos.Hypergraph.Mcp/Topos.Hypergraph.Mcp.csproj",
+    "-c",
+    "Release",
+    "--no-build",
+]
