@@ -291,8 +291,9 @@ What this means concretely:
 
 ## 10. Honest caveats
 
-- **Code, tests, and benchmarks all exist now.** 177 tests pass (kernel, persistence, sample,
-  GDS-parity); the M0 concurrency model was corrected from measured benchmark data during
+- **Code, tests, and benchmarks all exist now.** 353 tests pass as of 2026-12-09 (kernel,
+  persistence, Knowledge, Living, Mcp, sample, GDS/HNX-parity — the oracle suites self-skip
+  without Docker); the M0 concurrency model was corrected from measured benchmark data during
   implementation, not left as inference — see `docs/M0_BENCHMARK_RESULTS_2026-07-24.md`. Don't
   trust older docs (or your own memory of them) that describe Topos as pre-code.
 - **The Apple/Kuzu acquisition is weak-positive signal, not thesis validation.** Apple has

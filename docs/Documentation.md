@@ -9,9 +9,10 @@
 > (Centrality/PageRank/Directed SCC, GDS-verified against a live instance) and phase 2
 > (s-connected-components/s-line-graph/s-diameter/s-eccentricity, verified against live HyperNetX
 > and xgi) · M12 (`Living`, observation chains) and M13 (change tracking: `CurrentRevision` +
-> `ChangesSince`) implemented. 352 tests pass. License: **MIT** (decided 2026-07-26). NuGet
-> packages (`Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, `Topos.Hypergraph.Knowledge`) are
-> published — see [§1 Installation](#1-installation) for the current state.
+> `ChangesSince`) implemented. 353 tests pass. License: **MIT** (decided 2026-07-26). NuGet
+> packages (`Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, `Topos.Hypergraph.Knowledge`,
+> `Topos.Hypergraph.Living`) are published — see [§1 Installation](#1-installation) for the
+> current state.
 
 ---
 
@@ -97,34 +98,32 @@ Three packages: `[verified:src=src/Topos.Hypergraph/Topos.Hypergraph.csproj]`
 Topos targets **.NET 10** (`net10.0`) with `Nullable` + `ImplicitUsings` enabled.
 `[verified:src=src/Topos.Hypergraph/Topos.Hypergraph.csproj]`
 
-### 1.1 From NuGet (recommended, once published)
+### 1.1 From NuGet (recommended)
 
-The three packages are being prepped for first publish under the **MIT** license
-(decided 2026-07-26). Once live, install with:
+Four packages are published on nuget.org under the **MIT** license:
 
 ```bash
-dotnet add package Topos.Hypergraph                  # required — kernel + algorithms
-dotnet add package Topos.Hypergraph.Persistence      # optional — save/load
-dotnet add package Topos.Hypergraph.Knowledge        # optional — directed/role-aware traversal
+dotnet add package Topos.Hypergraph --prerelease                # required — kernel + algorithms
+dotnet add package Topos.Hypergraph.Persistence --prerelease    # optional — save/load
+dotnet add package Topos.Hypergraph.Knowledge --prerelease      # optional — directed/role-aware traversal
+dotnet add package Topos.Hypergraph.Living --prerelease         # optional — timestamped observation chains
 ```
 
-Current versions are milestone prereleases with a **dot-separated** suffix:
-`Topos.Hypergraph` `0.2.0-m.11`, `Topos.Hypergraph.Persistence` `0.2.0-m.8`,
-`Topos.Hypergraph.Knowledge` `0.2.0-m.11`. As prereleases, install opts in with `--prerelease`:
-`[verified:src=src/Topos.Hypergraph/Topos.Hypergraph.csproj — <Version>0.2.0-m.11</Version>]`
+Current versions are milestone prereleases with a **dot-separated** suffix (published
+2026-12-09): `Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, and `Topos.Hypergraph.Knowledge`
+at `0.2.0-m.13`, and `Topos.Hypergraph.Living` at `0.2.0-m.12`. Every add-on package depends on
+`Topos.Hypergraph` `>= 0.2.0-m.13`. As prereleases, install opts in with `--prerelease`.
+`Topos.Hypergraph.Mcp` is not on NuGet; run it from source (see §1.2).
+`[verified:src=src/Topos.Hypergraph/Topos.Hypergraph.csproj — <Version>0.2.0-m.13</Version>]`
 
 > **Note on the earlier `0.1.0-m*` releases.** An undotted milestone suffix sorts wrong under
 > SemVer 2.0 (`m11` compares below `m8` in ASCII order), so the `0.1.0-m8`/`-m9`/`-m11` versions
 > on nuget.org are not in the order their names suggest. They remain published but superseded;
 > use `0.2.0-m.*` or later. See `docs/NUGET_PUBLISH_CHECKLIST.md` §4.
 
-```bash
-dotnet add package Topos.Hypergraph --prerelease
-```
-
-> **Status note:** the NuGet publish is the gated item from `docs/DECISIONS.md`'s "M8 CLOSED"
-> entry; the license decision (MIT) was made 2026-07-26 and the publish steps are documented in
-> `docs/NUGET_PUBLISH_CHECKLIST.md`. Until the packages are live, use the source build below.
+> **Status note:** the packages have been live since 2026-08-02. The publish steps and the
+> version-scheme record are in `docs/NUGET_PUBLISH_CHECKLIST.md`. To track `main` instead of a
+> released version, use the source build below.
 
 ### 1.2 From source (works today)
 

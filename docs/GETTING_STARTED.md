@@ -14,8 +14,9 @@ first program. A linear, copy-pasteable walkthrough from "create a kernel" to "s
 
 ## 1. Add Topos to your project
 
-Topos targets **.NET 10**. `Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, and
-`Topos.Hypergraph.Knowledge` are published on NuGet under MIT — add whichever ones you need:
+Topos targets **.NET 10**. `Topos.Hypergraph`, `Topos.Hypergraph.Persistence`,
+`Topos.Hypergraph.Knowledge`, and `Topos.Hypergraph.Living` are published on NuGet under MIT —
+add whichever ones you need:
 
 ```bash
 dotnet add package Topos.Hypergraph --prerelease

@@ -13,7 +13,7 @@ provenance.
 |---|---|
 | **Packages** | `Topos.Hypergraph` (kernel + algorithms) · `Topos.Hypergraph.Persistence` (save/load) · `Topos.Hypergraph.Knowledge` (directed/role-aware traversal) · `Topos.Hypergraph.Living` (timestamped observation chains) · `Topos.Hypergraph.Mcp` (MCP server for agent tool-calling) |
 | **Target** | .NET 10 (`net10.0`), C# with `Nullable` + `ImplicitUsings` |
-| **Status** | M0–M6 implemented · M7 (spectral) deferred by design · M8 API-stability scope done · M9 implemented · M10 (MCP server) implemented · M11 implemented in full (phase 1 GDS-verified, phase 2 HNX/xgi-verified) · M12 (`Living`) implemented · M13 (change tracking) implemented. 352 tests pass. |
+| **Status** | M0–M6 implemented · M7 (spectral) deferred by design · M8 API-stability scope done · M9 implemented · M10 (MCP server) implemented · M11 implemented in full (phase 1 GDS-verified, phase 2 HNX/xgi-verified) · M12 (`Living`) implemented · M13 (change tracking) implemented. 353 tests pass. On NuGet at `0.2.0-m.13` (`Living` at `0.2.0-m.12`). |
 | **License** | MIT (decided 2026-07-26 — see `docs/NUGET_PUBLISH_CHECKLIST.md`). |
 
 ---
@@ -24,13 +24,14 @@ provenance.
 file with the mental model, a runnable walkthrough, the full API reference, and usage patterns. That's
 the single doc to read or hand to a reviewer.
 
-Topos targets **.NET 10**. `Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, and
-`Topos.Hypergraph.Knowledge` are published on NuGet under MIT:
+Topos targets **.NET 10**. `Topos.Hypergraph`, `Topos.Hypergraph.Persistence`,
+`Topos.Hypergraph.Knowledge`, and `Topos.Hypergraph.Living` are published on NuGet under MIT:
 
 ```bash
 dotnet add package Topos.Hypergraph --prerelease
 # add Topos.Hypergraph.Knowledge for directed/role-aware traversal
 # add Topos.Hypergraph.Persistence for save/load
+# add Topos.Hypergraph.Living for timestamped observation chains
 ```
 
 To track `main` instead of a released version, reference from source via a `ProjectReference`:
@@ -176,7 +177,7 @@ deferred pending a forcing consumer or a decision to go public — not in progre
   [`docs/LIVING_GRAPH_SPEC.md`](docs/LIVING_GRAPH_SPEC.md) and
   [`docs/M13_BENCHMARK_RESULTS_2026-09-16.md`](docs/M13_BENCHMARK_RESULTS_2026-09-16.md).
 
-352 tests pass across the kernel, persistence, sample, Knowledge, Living, Mcp, and both oracle-parity
+353 tests pass across the kernel, persistence, sample, Knowledge, Living, Mcp, and both oracle-parity
 suites (the oracle suites self-skip when their oracle is unreachable). Topos is
 also a live `ProjectReference` in **Rich-Learning-Base**'s V2 codebase, not just a design target —
 see `Learning/ToposGraphProjection.cs` there — with RLB's own suite (346 tests, including live
