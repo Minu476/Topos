@@ -53,7 +53,12 @@ they compile against.** Results against current HEAD:
 - Publish Mcp once it has package metadata.
 - Unlist the mis-ordered `0.1.0-m*` versions (the workflow's `unlist` mode exists; nobody has
   asked).
-- Tag the 0.2.0 releases in git (only `v0.1.0-m11` exists).
+- ~~Tag the 0.2.0 releases.~~ Done 2026-12-09: GitHub release `v0.2.0-m.13` (tag at `19508c6`,
+  the commit the packages were built from), marked Latest. The 2026-08-03 `0.2.0-m.11` publish
+  (`1c77bed`) never got a tag or release; that is left as is. The user docs (README,
+  Documentation, GETTING_STARTED, AGENTS) were refreshed for Living and the 353-test count in
+  `c84d36b`. `docs/Documentation.{html,pdf}` are untracked build artifacts and were **not**
+  rebuilt.
 - Run the oracle suites with Docker up.
 - Drop one of the duplicate 1.4 MB PNGs from `f124084` (`docs/hindsight_image.png` /
   `docs/image.png`).
