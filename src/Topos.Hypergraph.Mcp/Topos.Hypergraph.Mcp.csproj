@@ -33,7 +33,7 @@
          docs/DECISIONS.md 2026-08-03 "NUGET VERSION SCHEME CORRECTED". This package has never
          been published (the publish workflow packs only Hypergraph/Persistence/Knowledge), so
          the base bump is for scheme consistency rather than to clear a published version. -->
-    <Version>0.2.0-m.10</Version>
+    <Version>0.2.0-m.13</Version>
   </PropertyGroup>
 
 </Project>
