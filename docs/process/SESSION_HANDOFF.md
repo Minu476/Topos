@@ -1,6 +1,68 @@
-# Session Handoff — Topos (M0–M6 implemented; M8 API-stability scope done; M9 implemented; M10 implemented; M11 phase 1 implemented; published to NuGet)
+# Session Handoff — Topos (M0–M6 implemented; M8 API-stability scope done; M9–M13 implemented; 0.2.0-m.13 published to NuGet)
 
-## Latest consultation — 2026-10-18 (market-turn shape)
+## Latest session — 2026-12-09 (merge to main, version bump, NuGet publish)
+
+**State now:** a single branch, `main` (local and `origin`). The working tree is clean.
+`milestones/m11p2-to-m13` was merged via PR #2 as merge commit `1f1b988`. A merge commit was
+used instead of a squash so that commit hashes cited in the docs (`7011078`, `aae5c71`, …) stay
+on `main`. That branch and the stale local `overnight/2026-07-23` are both deleted; both were
+fully contained in `main` first. **`main` now has M11 phase 2, M12 `Topos.Hypergraph.Living` and
+M13 change tracking.**
+
+**Versions** (`31c15dd`). Persistence, Knowledge and Mcp had changed after their last bump, so
+all three are now `0.2.0-m.13`:
+- Persistence calls `RestoreIncidence`/`RestoreProperty`, so it requires kernel ≥ m.13.
+- Knowledge got the handle-validation fixes in `c87b6cc` and `df2efb8`.
+- Mcp gained the M13 tools plus `reset_kernel`.
+
+The kernel was already at m.13. Living stays at `0.2.0-m.12` (unchanged since M12). The table
+in `docs/NUGET_PUBLISH_CHECKLIST.md` was refreshed to match.
+
+**NuGet, published 2026-12-09** through `publish-nuget.yml`: a dry run, then a publish, from
+`19508c6`:
+- `Topos.Hypergraph`, `.Persistence` and `.Knowledge` are at `0.2.0-m.13`.
+- `Topos.Hypergraph.Living` is at `0.2.0-m.12`, its **first** release. `19508c6` added it to
+  the workflow's pack step.
+- `Topos.Hypergraph.Mcp` is still unpublished on purpose. It is an Exe with no
+  license/README/repository package metadata; fix that before publishing it.
+
+The NuGet push accepted all four. **Nobody has confirmed that the new versions appear on
+nuget.org's listings**; Nasser said not to wait for indexing. The "Conflict" lines in the
+publish log are expected and not a failure. The workflow's glob pushes both `.nupkg` and
+`.symbols.nupkg`, whichever goes first wins, and `--skip-duplicate` absorbs the other.
+
+**Verification done before the merge:**
+- Release build had 0 warnings.
+- 353 tests passed. Of those, the GDS and HNX oracle suites (25 tests) **self-skipped** because
+  Docker was off, so no oracle parity was actually re-checked.
+- `dotnet pack` produced the expected versions and the kernel ≥ m.13 dependencies.
+
+**Consumers** (surveyed 2026-12-09). All 35 consumer csproj files reference Topos **as source
+code (`ProjectReference`), not NuGet**. All of them point at `~/Projects/Topos` except
+NexusVerifier, which uses its own pinned `external/Topos`. **Whatever is checked out here is what
+they compile against.** Results against current HEAD:
+- RLB V2 tests: 909 passed, 166 skipped.
+- RLRL-LLM LivingLearner tests: 570/570.
+- PreFinal-TradingSystem ToposObserver tests: 85/88. The 3 failures come from a gitignored data
+  file (`week_2026-11-13_live.json`), not Topos.
+- GLM-Topos-SSD (uses the M13 API), ToposQwen, TradingSystem tools and FSDE all build.
+- `PreFinal-TradingSystem/docs/core2/measurements/wkcfg` fails to build on a missing
+  `SharedLibrary` reference, which is unrelated to Topos.
+
+**Open, not done:**
+- Publish Mcp once it has package metadata.
+- Unlist the mis-ordered `0.1.0-m*` versions (the workflow's `unlist` mode exists; nobody has
+  asked).
+- Tag the 0.2.0 releases in git (only `v0.1.0-m11` exists).
+- Run the oracle suites with Docker up.
+- Drop one of the duplicate 1.4 MB PNGs from `f124084` (`docs/hindsight_image.png` /
+  `docs/image.png`).
+- Kimi-review low items per AGENTS.md: the MCP `changes_since` structured error,
+  `semantic_recall` → `RevisionCache<VectorIndex>`, and the `ReconstructPath` dedupe.
+
+---
+
+## Earlier consultation — 2026-10-18 (market-turn shape)
 
 Nasser requested a history/latest-commit review and a capability assessment against a NAS100
 chart. Reviewed the complete local commit log and relevant shipped source. HEAD `f124084`
@@ -33,7 +95,7 @@ were made/run for this consultation; only this handoff note was added.
 
 ---
 
-**Last updated:** 2026-08-04
+**Last updated:** 2026-12-09 (top section). The body below §1 was last fully refreshed 2026-08-04.
 **Purpose:** Comprehensive briefing so the next session (in Topos, possibly with a different
 agent) can resume without re-deriving context. **This is the first document to read.**
 
@@ -454,12 +516,13 @@ Topos is live on nuget.org as of 2026-08-02. A real defect surfaced the next day
 made `dotnet add package --prerelease` resolve to a stale version instead of the newest one. Fixed
 2026-08-03 by dotting the suffix (`-m.N`) and bumping the base version to `0.2.0` (dotting alone
 doesn't clear the previously-published, mis-ordered set — see `docs/DECISIONS.md`'s 2026-08-03
-entry for the full mechanics). **Current published-package state:** `Topos.Hypergraph` and
-`Topos.Hypergraph.Knowledge` are at `0.2.0-m.11`; `Topos.Hypergraph.Persistence` at `0.2.0-m.8`;
-`Topos.Hypergraph.Mcp` is versioned (`0.2.0-m.10`) but has never actually been pushed. **Open,
-not done:** unlisting the mis-ordered `0.1.0-m8`/`-m9`/`-m11` versions (the workflow supports it
-now via its `unlist` mode; nobody has asked for it yet) and actually publishing
-`Topos.Hypergraph.Mcp`. Don't re-derive the version-ordering fix or second-guess the dot
+entry for the full mechanics). **Current published-package state (2026-12-09):**
+`Topos.Hypergraph`, `.Persistence` and `.Knowledge` are at `0.2.0-m.13`, and
+`Topos.Hypergraph.Living` is at `0.2.0-m.12`. `Topos.Hypergraph.Mcp` (`0.2.0-m.13`) has never
+been pushed. See the 2026-12-09 section at the top. **Open, not done:** unlisting the
+mis-ordered `0.1.0-m8`/`-m9`/`-m11` versions (the workflow supports it now via its `unlist`
+mode; nobody has asked for it yet) and publishing `Topos.Hypergraph.Mcp`, which first needs
+license/README/repository package metadata. Don't re-derive the version-ordering fix or second-guess the dot
 convention — it's been verified against NuGet's own `VersionComparer`, not eyeballed.
 
 ### 4.2 The Neo4j credential pattern, if you ever touch that instance
