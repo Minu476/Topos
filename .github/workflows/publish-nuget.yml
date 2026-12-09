@@ -60,6 +60,7 @@ jobs:
           dotnet pack src/Topos.Hypergraph/Topos.Hypergraph.csproj -c Release -o ./nupkgs --no-build --include-symbols
           dotnet pack src/Topos.Hypergraph.Persistence/Topos.Hypergraph.Persistence.csproj -c Release -o ./nupkgs --no-build --include-symbols
           dotnet pack src/Topos.Hypergraph.Knowledge/Topos.Hypergraph.Knowledge.csproj -c Release -o ./nupkgs --no-build --include-symbols
+          dotnet pack src/Topos.Hypergraph.Living/Topos.Hypergraph.Living.csproj -c Release -o ./nupkgs --no-build --include-symbols
 
       - name: Inspect packed metadata (license, repo URL, tags, readme)
         if: github.event.inputs.mode != 'unlist'
