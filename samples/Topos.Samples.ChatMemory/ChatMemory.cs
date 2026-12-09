@@ -1,5 +1,6 @@
 using Topos.Hypergraph;
 using Topos.Hypergraph.Knowledge;
+using Topos.Hypergraph.Living;
 
 namespace Topos.Samples.ChatMemory;
 
@@ -38,7 +39,28 @@ public sealed class ChatMemory
     private readonly VectorIndex _vectorIndex;
     private readonly Dictionary<string, Handle> _entitiesByName = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The two whole-graph derivations this class exposes, wrapped in M13's
+    /// <see cref="RevisionCache{T}"/> so they recompute only when the graph has actually been
+    /// written to (`docs/LIVING_GRAPH_SPEC.md`). Before M13 there was no way to know the
+    /// difference, so both ran in full on every call — an O(V·E) PageRank re-derived to answer the
+    /// same question twice in a row. This is the first real consumer of the change-tracking
+    /// surface in this repo, and it is here rather than in a test because the API's whole value is
+    /// ergonomic: if using it were awkward, that would be the finding.
+    /// </summary>
+    private readonly RevisionCache<IReadOnlyDictionary<Handle, double>> _importance;
+    private readonly RevisionCache<IReadOnlyDictionary<Handle, int>> _degree;
+
+    /// <summary>
+    /// Each fact's current observation-chain head (docs/USAGE_PATTERNS.md Pattern 10's
+    /// "caller tracks its own head" recommendation) — kept in-process here for simplicity; the
+    /// pattern's own doc notes this could equally be an ordinary <c>PropertyKey&lt;Handle&gt;</c>
+    /// on the fact vertex itself if it needed to round-trip through persistence.
+    /// </summary>
+    private readonly Dictionary<Handle, Handle> _factObservationHeads = new();
+
     private const byte SpeakerRole = 0, MentionedRole = 1, DerivedFromRole = 1, RecallQueryRole = 0, RecallResultRole = 1;
+    private const byte FactObservationEntityRole = 0, FactObservationPreviousRole = 1;
 
     /// <summary>
     /// Roles for a two-member derivation hyperedge (<see cref="RecordDerivation"/>) — distinct
@@ -59,6 +81,8 @@ public sealed class ChatMemory
         _recallStats = _kernel.ResolveProperty<EdgeStatistics>("recallStats");
         _entityName = _kernel.ResolveProperty<string>("entityName");
         _vectorIndex = new VectorIndex(_kernel, _embedding);
+        _importance = new RevisionCache<IReadOnlyDictionary<Handle, double>>(_kernel, k => PageRank.Compute(k));
+        _degree = new RevisionCache<IReadOnlyDictionary<Handle, int>>(_kernel, Centrality.Degree);
     }
 
     /// <summary>Exposes the general query surface directly — every M1 algorithm (BFS, shortest-path, connected components...) works over this domain unmodified, since they're built purely from the 5 kernel primitives.</summary>
@@ -150,7 +174,7 @@ public sealed class ChatMemory
     /// parts of a conversation.
     /// </summary>
     public IReadOnlyList<(Handle Entity, int Degree)> MostConnectedEntities(int topK) =>
-        [.. Centrality.Degree(_kernel)
+        [.. _degree.Value
             .Where(kv => _entitiesByName.ContainsValue(kv.Key))
             .OrderByDescending(kv => kv.Value)
             .ThenBy(kv => kv.Key.Index)
@@ -163,7 +187,21 @@ public sealed class ChatMemory
     /// summing to 1.0 across every vertex; useful for e.g. deciding what to keep first when
     /// trimming an over-long memory.
     /// </summary>
-    public IReadOnlyDictionary<Handle, double> RankByImportance() => PageRank.Compute(_kernel);
+    public IReadOnlyDictionary<Handle, double> RankByImportance() => _importance.Value;
+
+    /// <summary>
+    /// How many times the two cached whole-graph derivations above have actually been computed —
+    /// the observable that makes "the cache worked" testable rather than merely plausible. A
+    /// production consumer would not expose this; the sample does because proving the change-feed
+    /// surface earns its keep is the point of the sample.
+    /// </summary>
+    public (int Importance, int Degree) DerivationRecomputations => (_importance.Recomputations, _degree.Recomputations);
+
+    /// <summary>
+    /// The kernel's current revision — everything a caller needs to answer "has this memory changed
+    /// since I last looked?" in O(1), instead of re-deriving a ranking to find out.
+    /// </summary>
+    public long Revision => _kernel.CurrentRevision;
 
     /// <summary>Semantic recall over every turn with an embedding — the M5 vector index doing real retrieval work, not just existing as an unused class.</summary>
     public IReadOnlyList<(Handle Turn, float Distance)> RecallSimilarTurns(float[] queryEmbedding, int k) =>
@@ -179,6 +217,35 @@ public sealed class ChatMemory
         var current = _kernel.TryGetProperty(_recallStats, recall, out var existing) ? existing : EdgeStatistics.Initial;
         _kernel.SetProperty(_recallStats, recall, current.Observe(wasUseful));
     }
+
+    /// <summary>
+    /// Records a change to a fact's epistemic status as a new <c>Topos.Hypergraph.Living</c>
+    /// observation, chained onto that fact's prior status changes (if any) — the worked example
+    /// for docs/USAGE_PATTERNS.md Pattern 10's observation-chain pattern. Also updates
+    /// <see cref="_mode"/> directly on <paramref name="fact"/> so <see cref="ModeOf"/> keeps
+    /// answering "what is it now" in O(1); the chain is the separate "how did it get here" audit
+    /// trail — Pattern 10's "keep both" guidance.
+    /// </summary>
+    public Handle RecordFactStatusChange(Handle fact, AssertionMode newMode, DateTimeOffset when)
+    {
+        Handle? previous = _factObservationHeads.TryGetValue(fact, out var head) ? head : null;
+        var observation = _kernel.RecordObservation(
+            fact, FactObservationEntityRole, previous, FactObservationPreviousRole, when);
+
+        _kernel.SetProperty(_mode, observation, newMode);
+        _kernel.SetProperty(_mode, fact, newMode); // current-state cache, unchanged contract for ModeOf
+        _factObservationHeads[fact] = observation;
+        return observation;
+    }
+
+    /// <summary>Newest-first status timeline for a fact, or empty if it was never changed via <see cref="RecordFactStatusChange"/>.</summary>
+    public IReadOnlyList<(AssertionMode Mode, DateTimeOffset RecordedAt)> FactStatusHistory(Handle fact) =>
+        !_factObservationHeads.TryGetValue(fact, out var latest)
+            ? []
+            : [.. _kernel.ObservationHistory(latest, FactObservationPreviousRole)
+                  .Select(o => (
+                      _kernel.TryGetProperty(_mode, o, out var m) ? m : AssertionMode.Hypothesized,
+                      _kernel.RecordedAt(o)!.Value))];
 
     public string? ContentOf(Handle vertex) => _kernel.TryGetProperty(_content, vertex, out var c) ? c : null;
     public string? NameOf(Handle entity) => _kernel.TryGetProperty(_entityName, entity, out var n) ? n : null;

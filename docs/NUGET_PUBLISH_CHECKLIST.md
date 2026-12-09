@@ -8,7 +8,7 @@ license and a public-release timing."*
 
 > **Lane note:** This is an executable checklist, not an applied change. The metadata edits below
 > touch `.csproj` files, which are outside the documentation-only role GLM-5.2 holds in this repo
-> (`docs/GLM_DOCUMENTATION_GUIDELINES.md §3`). A code-authoring session (or Nasser directly)
+> (`docs/process/GLM_DOCUMENTATION_GUIDELINES.md §3`). A code-authoring session (or Nasser directly)
 > executes it. Everything here is concrete: exact edits, exact commands, exact gotchas.
 
 ---
@@ -162,14 +162,15 @@ consumed. `[verified:web=https://learn.microsoft.com/nuget/nuget-org/policies/de
 > Already-published `0.1.0-m*` versions can be unlisted but never deleted or corrected.
 
 The csprojs carry milestone-prerelease versions, **dot-separated** per the correction above:
-`[verified:src=src/Topos.Hypergraph/Topos.Hypergraph.csproj — <Version>0.2.0-m.11</Version>]`
+`[verified:src=src/*/*.csproj — <Version> elements, 2026-12-09]`
 
-| Package | Current `<Version>` | Orders correctly? |
-|---|---|---|
-| `Topos.Hypergraph` | `0.2.0-m.11` | ✅ — dotted suffix; base bump clears published `0.1.0-m8`/`-m11` |
-| `Topos.Hypergraph.Persistence` | `0.2.0-m.8` | ✅ — milestone stays 8 (code unchanged since M8); base bump clears published `0.1.0-m8` |
-| `Topos.Hypergraph.Knowledge` | `0.2.0-m.11` | ✅ — clears published `0.1.0-m9`/`-m11` |
-| `Topos.Hypergraph.Mcp` | `0.2.0-m.10` | ✅ — never published; bumped for scheme consistency |
+| Package | Current `<Version>` | Highest on NuGet (2026-12-09) | Orders correctly? |
+|---|---|---|---|
+| `Topos.Hypergraph` | `0.2.0-m.13` | `0.2.0-m.11` | ✅ — M13 change-tracking API (`CurrentRevision`, `ChangesSince`, `RestoreIncidence`/`RestoreProperty`) |
+| `Topos.Hypergraph.Persistence` | `0.2.0-m.13` | `0.2.0-m.8` | ✅ — M13: snapshot reload replays through `Restore*`, so it **requires kernel ≥ `0.2.0-m.13`** |
+| `Topos.Hypergraph.Knowledge` | `0.2.0-m.13` | `0.2.0-m.11` | ✅ — post-m.11 fixes: `DirectedBfs`/`DirectedShortestPath` return empty for unallocated handles |
+| `Topos.Hypergraph.Living` | `0.2.0-m.12` | never published | ✅ — unchanged since M12 |
+| `Topos.Hypergraph.Mcp` | `0.2.0-m.13` | never published | ✅ — M13 tools (`current_revision`, `changes_since`, `enable_change_log`) + `reset_kernel` |
 
 NuGet.org accepts these as prereleases; consumers opt in with `dotnet add package Topos.Hypergraph --prerelease`.
 That's the right shape pre-1.0 — it signals "API may move" without foreclosing a clean `1.0.0` later.

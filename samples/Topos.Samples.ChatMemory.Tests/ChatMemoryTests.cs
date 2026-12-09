@@ -76,6 +76,50 @@ public class ChatMemoryTests
     }
 
     [Fact]
+    public void RecordFactStatusChange_UpdatesCurrentModeAndAppendsToHistory()
+    {
+        // Topos.Hypergraph.Living's observation-chain pattern (docs/USAGE_PATTERNS.md Pattern 10),
+        // worked example: a fact's epistemic status changing from Hypothesized to Asserted.
+        var memory = new ChatMemory();
+        var turn = memory.RecordTurn("user", "I think my flight lands around 6pm.", [0.3f], T0);
+        var fact = memory.RecordExtractedFact(turn, "User's flight arrival: ~6pm", AssertionMode.Hypothesized);
+
+        memory.RecordFactStatusChange(fact, AssertionMode.Asserted, T0.AddMinutes(5));
+
+        // "What is it now" stays O(1) via the existing ModeOf contract.
+        Assert.Equal(AssertionMode.Asserted, memory.ModeOf(fact));
+    }
+
+    [Fact]
+    public void FactStatusHistory_TwoChanges_ReturnsNewestFirstWithModesAndTimestamps()
+    {
+        var memory = new ChatMemory();
+        var turn = memory.RecordTurn("user", "I think my flight lands around 6pm.", [0.3f], T0);
+        var fact = memory.RecordExtractedFact(turn, "User's flight arrival: ~6pm", AssertionMode.Hypothesized);
+
+        memory.RecordFactStatusChange(fact, AssertionMode.Hypothesized, T0);
+        memory.RecordFactStatusChange(fact, AssertionMode.Asserted, T0.AddMinutes(5));
+
+        var history = memory.FactStatusHistory(fact);
+
+        Assert.Equal(2, history.Count);
+        Assert.Equal(AssertionMode.Asserted, history[0].Mode);
+        Assert.Equal(T0.AddMinutes(5), history[0].RecordedAt);
+        Assert.Equal(AssertionMode.Hypothesized, history[1].Mode);
+        Assert.Equal(T0, history[1].RecordedAt);
+    }
+
+    [Fact]
+    public void FactStatusHistory_NeverChanged_ReturnsEmpty()
+    {
+        var memory = new ChatMemory();
+        var turn = memory.RecordTurn("user", "My name is Alice.", [0.1f], T0);
+        var fact = memory.RecordExtractedFact(turn, "User's name: Alice", AssertionMode.Asserted);
+
+        Assert.Empty(memory.FactStatusHistory(fact));
+    }
+
+    [Fact]
     public void RecallSimilarTurns_FindsSemanticallyCloseTurnsFirst()
     {
         var memory = new ChatMemory();
@@ -243,5 +287,66 @@ public class ChatMemoryTests
         Assert.Contains(factA, cycles[0]);
         Assert.Contains(factB, cycles[0]);
         Assert.Contains(factC, cycles[0]);
+    }
+
+    [Fact]
+    public void WholeGraphDerivations_RecomputeOnlyWhenTheGraphMoves()
+    {
+        // M13's exit criterion, exercised by a real consumer rather than asserted in the abstract:
+        // RankByImportance runs PageRank over every vertex. Asking twice in a row used to cost two
+        // full runs; now the second is free because the kernel's revision did not move.
+        var memory = new ChatMemory();
+        memory.RecordTurn("nasser", "topos stores hypergraphs", [1f, 0f], DateTimeOffset.UtcNow);
+
+        _ = memory.RankByImportance();
+        _ = memory.RankByImportance();
+        _ = memory.RankByImportance();
+
+        Assert.Equal(1, memory.DerivationRecomputations.Importance);
+    }
+
+    [Fact]
+    public void WholeGraphDerivations_RefreshAfterNewContent()
+    {
+        var memory = new ChatMemory();
+        memory.RecordTurn("nasser", "first", [1f, 0f], DateTimeOffset.UtcNow);
+        var before = memory.RankByImportance();
+
+        memory.RecordTurn("claude", "second", [0f, 1f], DateTimeOffset.UtcNow);
+        var after = memory.RankByImportance();
+
+        Assert.Equal(2, memory.DerivationRecomputations.Importance);
+        Assert.NotEqual(before.Count, after.Count);   // the new turn really is in the ranking
+    }
+
+    [Fact]
+    public void Revision_AnswersHasAnythingChanged_WithoutRederivingAnything()
+    {
+        // The O(1) question M13 exists to make askable.
+        var memory = new ChatMemory();
+        long cursor = memory.Revision;
+
+        Assert.Equal(cursor, memory.Revision);       // nothing happened
+
+        memory.RecordTurn("nasser", "something happened", [1f, 0f], DateTimeOffset.UtcNow);
+        Assert.True(memory.Revision > cursor);
+
+        // and no derivation was computed to find that out
+        Assert.Equal(0, memory.DerivationRecomputations.Importance);
+    }
+
+    [Fact]
+    public void BothCachedDerivationsShareTheSameCursorIndependently()
+    {
+        var memory = new ChatMemory();
+        var turn = memory.RecordTurn("nasser", "alice met bob", [1f, 0f], DateTimeOffset.UtcNow);
+        memory.RecordMention(turn, [memory.GetOrCreateEntity("alice"), memory.GetOrCreateEntity("bob")]);
+
+        _ = memory.MostConnectedEntities(5);
+        _ = memory.MostConnectedEntities(5);
+        Assert.Equal((0, 1), memory.DerivationRecomputations);   // degree computed, importance never asked
+
+        _ = memory.RankByImportance();
+        Assert.Equal((1, 1), memory.DerivationRecomputations);
     }
 }

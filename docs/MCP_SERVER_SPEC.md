@@ -12,6 +12,11 @@ type; `resolve_property` dropped as its own tool; tool results are JSON-serializ
 rather than assumed to auto-serialize), and what's still open (literal agent-in-the-loop dogfood,
 pending a Claude Code restart to pick up the new `topos` entry in `.mcp.json`).
 
+**Addendum (2026-09-16):** three more tools — `current_revision`, `changes_since` and
+`enable_change_log` — landed with M13, taking the surface to 22. They are how an agent notices its
+own world model moved without re-reading it; see `docs/LIVING_GRAPH_SPEC.md` and `docs/DECISIONS.md`'s
+2026-09-16 entry.
+
 **Addendum (2026-09-12):** a 19th tool, `reset_kernel`, was added by the Antigravity/Gemini fix
 session (commit `c87b6cc`) — it swaps the server's process-wide kernel for a fresh instance (session
 reset / test sandboxing without a host restart) and is paired with a public mutable
@@ -26,8 +31,8 @@ current status; the header above is authoritative.
 
 > **Lane note:** This is a design proposal, not an applied change. Implementing it is C# code under
 > a new `src/Topos.Hypergraph.Mcp/` package — outside the documentation-only role GLM-5.2 holds in
-> this repo (`docs/GLM_DOCUMENTATION_GUIDELINES.md §3`). A code-authoring session (Claude/Sonnet,
-> the code-authoring role per `docs/SESSION_HANDOFF.md`) executes this; the implementation steps in
+> this repo (`docs/process/GLM_DOCUMENTATION_GUIDELINES.md §3`). A code-authoring session (Claude/Sonnet,
+> the code-authoring role per `docs/process/SESSION_HANDOFF.md`) executes this; the implementation steps in
 > §6 are concrete enough to do so without further design.
 
 ---
@@ -75,7 +80,7 @@ Look at the existing public surface — every line is a tool an agent would plau
 
 There is **no new graph logic to design.** The work is mapping types (`Handle` ↔ JSON, `byte` role ↔
 int, generic `<T>` ↔ a tagged-union property value) and writing the JSON schemas. The kernel's
-primitives already exist and are covered by the 179-test suite. `[verified:docs=docs/SESSION_HANDOFF.md §2]`
+primitives already exist and are covered by the 179-test suite. `[verified:docs=docs/process/SESSION_HANDOFF.md §2]`
 
 ### 2.3 The "kernel records; it does not judge" philosophy maps cleanly
 
@@ -407,7 +412,7 @@ go/no-go, not before.
   cited the M5/M9 falsifiability pattern), framed the design space, stated the open forks with
   tentative leans, wrote a concrete-enough v1 scope for a code session to execute.
 - **Did not:** flip any 🟡 to 🔒, declare M10 started, decide any of the §5 forks, write any code,
-  or commit anything. Per `docs/GLM_DOCUMENTATION_GUIDELINES.md §4`, all of those are out of scope
+  or commit anything. Per `docs/process/GLM_DOCUMENTATION_GUIDELINES.md §4`, all of those are out of scope
   for this role. This document is for Nasser to read fresh and decide on.
 
 ---

@@ -25,7 +25,7 @@
     <Copyright>Copyright © 2026 Nasser Towfigh</Copyright>
     <!-- Dot-separated prerelease suffix — see the note in Topos.Hypergraph.csproj and
          docs/DECISIONS.md 2026-08-03 "NUGET VERSION SCHEME CORRECTED". -->
-    <Version>0.2.0-m.11</Version>
+    <Version>0.2.0-m.13</Version>
     <!-- License: SPDX expression. NuGet.org renders this; no file-bundling needed. -->
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- Source repo: lets consumers trace the package back to this code. -->

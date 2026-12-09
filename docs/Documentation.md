@@ -5,9 +5,11 @@
 > (`SPECIFICATION.md`, `DECISIONS.md`) lives separately — this is the user manual.
 >
 > **Status:** M0–M6 implemented · M7 (spectral) deferred by design · M8 API-stability scope done ·
-> M9 implemented · M10 (MCP server) implemented · M11 phase 1 implemented (Centrality/PageRank/
-> Directed SCC, GDS-verified against a live instance; phase 2 — s-connected-components/s-line-graph/
-> s-diameter — not yet scheduled). 233 tests pass. License: **MIT** (decided 2026-07-26). NuGet
+> M9 implemented · M10 (MCP server) implemented · M11 implemented in full — phase 1
+> (Centrality/PageRank/Directed SCC, GDS-verified against a live instance) and phase 2
+> (s-connected-components/s-line-graph/s-diameter/s-eccentricity, verified against live HyperNetX
+> and xgi) · M12 (`Living`, observation chains) and M13 (change tracking: `CurrentRevision` +
+> `ChangesSince`) implemented. 352 tests pass. License: **MIT** (decided 2026-07-26). NuGet
 > packages (`Topos.Hypergraph`, `Topos.Hypergraph.Persistence`, `Topos.Hypergraph.Knowledge`) are
 > published — see [§1 Installation](#1-installation) for the current state.
 
@@ -22,7 +24,7 @@
 - [2. Concepts — the mental model](#2-concepts-the-mental-model)
   - [2.1 What Topos is](#21-what-topos-is)
   - [2.2 The four primitives](#22-the-four-primitives)
-  - [2.3 The two invariants](#23-the-two-invariants)
+  - [2.3 The three invariants](#23-the-three-invariants)
   - [2.4 Roles vs. VertexRoles — the single most confusing fork](#24-roles-vs-vertexroles-the-single-most-confusing-fork)
   - [2.5 Hyperedges as reified vertices](#25-hyperedges-as-reified-vertices)
   - [2.6 The layer architecture](#26-the-layer-architecture)
@@ -251,9 +253,9 @@ vertex with a value for that property sits in a dense parallel array. Columnar o
 "every value of property X" (the shape persistence and analytics want) is a tight loop over one
 array, not a scatter-read across vertices. `[verified:docs=docs/SPECIFICATION.md §3]`
 
-### 2.3 The two invariants
+### 2.3 The three invariants
 
-The four primitives are governed by two invariants. These are not conventions — they are rules the
+The four primitives are governed by three invariants. These are not conventions — they are rules the
 kernel enforces, and your code can rely on them. `[verified:docs=docs/SPECIFICATION.md §3]`
 
 #### Invariant 1 — dormant is never garbage-collected
@@ -276,6 +278,31 @@ hyperedge has a layer-level `Incidence.Role` byte (your domain's meaning). **The
 A vertex tagged `VertexRoles.Edge` (itself a reified hyperedge) can participate as a member of
 another hyperedge under any role byte — that's how nested reification works (see [§5.2](#52-reification-edges-as-vertices)).
 `[verified:docs=docs/SPECIFICATION.md §3]`
+
+#### Invariant 3 — an incidence is never removed
+
+> A vertex's membership in a hyperedge, once recorded, is permanent. `AddIncidence` has no
+> counterpart: a relation can gain members, it can never lose one.
+
+The operational consequence: **a hyperedge is a record of a relation as it was asserted, not a
+mutable container.** This is the structural half of Invariant 1. Invariant 1 makes a `Handle` safe
+to hold for a long time; Invariant 3 makes an `Incidence` safe to hold — a membership you read
+yesterday still describes the graph today.
+
+The line it draws is worth stating plainly: **properties are mutable, structure is append-only.**
+`SetProperty` overwrites and `RemoveProperty` deletes, because a property is a claim about the
+present. An `Incidence` is a claim that a relation *was asserted*, and revising the present must not
+silently rewrite that. `[verified:src=src/Topos.Hypergraph/HypergraphKernel.cs:135]`
+
+To revise a relation, **supersede it rather than edit it**: create the corrected hyperedge, then
+mark the old one `Dormant`. Both stay resolvable (Invariant 1), so the revision is itself part of
+the record — which is exactly what makes provenance chains and `Topos.Hypergraph.Living`'s
+observation chains work at all. See [`USAGE_PATTERNS.md`](USAGE_PATTERNS.md) Pattern 11.
+
+This invariant is enforced by absence — there is no API that could violate it — and pinned by
+`InvariantTests.NoIncidenceRemovalExists`, which fails if one is ever added, so the decision gets
+revisited deliberately rather than eroded. Documented 2026-09-16 (`docs/DECISIONS.md`); it describes
+behavior the kernel has had since M0, not a change.
 
 ### 2.4 Roles vs. `VertexRoles` — the single most confusing fork
 
@@ -399,7 +426,6 @@ Scope boundaries, to prevent creeping expectations (lifted from spec §2.2):
 - **Not multi-language by FFI.** Pure C#.
 
 `[verified:docs=docs/SPECIFICATION.md §2.2]`
-
 ---
 
 ## 3. Getting started
@@ -998,6 +1024,61 @@ GDS-verified** — GDS operates on the binary projection and has no notion of "s
 Topos's answer is the novel claim here. Both methods throw `ArgumentOutOfRangeException` eagerly (not
 on enumeration) if `s < 1`. `[verified:src=src/Topos.Hypergraph/SWalk.cs:3-14]` `[verified:src=src/Topos.Hypergraph/SWalk.cs:17-31]`
 
+#### Change tracking — `CurrentRevision`, `ChangesSince`, `RevisionCache<T>`
+
+M13. `docs/LIVING_GRAPH_SPEC.md`. The answer to "has the graph moved, and what moved?" — which
+before M13 could only be answered by rescanning and diffing by hand.
+
+```csharp
+public sealed class HypergraphKernel
+{
+    public long CurrentRevision { get; }                 // always on, O(1)
+    public bool IsChangeLogEnabled { get; }
+    public void EnableChangeLog(int capacity = 4096);    // opt-in
+    public void DisableChangeLog();
+    public IReadOnlyList<GraphChange> ChangesSince(long revision, out bool overflowed);
+}
+
+[Flags]
+public enum ChangeKind { None, VertexCreated, StatusChanged, IncidenceAdded, PropertySet, PropertyRemoved }
+
+public readonly record struct GraphChange(long Revision, Handle Handle, ChangeKind Kind);
+
+public sealed class RevisionCache<T>(HypergraphKernel kernel, Func<HypergraphKernel, T> compute)
+{
+    public T Value { get; }                 // recomputes only if the kernel was written to
+    public int Recomputations { get; }
+    public long ComputedAtRevision { get; }
+    public void Invalidate();
+}
+```
+
+**`CurrentRevision` is always on; the change log is opt-in.** One increment per write is free; the
+log costs ≈12 ns per property write and ≈21–26 ns per vertex creation — a 2.4–3.3× multiple on a
+kernel write, negligible in absolute terms, and not worth charging consumers who never read it
+(`docs/M13_BENCHMARK_RESULTS_2026-09-16.md`).
+
+Six behaviors that decide how you use it:
+
+- **Entries coalesce per handle.** Capacity is a budget of *distinct handles touched*, not of
+  writes; a hot vertex written a million times occupies one entry and evicts nothing.
+- **`Kind` accumulates over an entry's life in the ring**, not since your cursor — one ring serves
+  every reader. Test with `HasFlag`, not equality.
+- **`overflowed` is an `out` parameter, deliberately.** It means your cursor is stale and the list
+  is a suffix. It cannot be confused with "nothing happened" unless you ignore it.
+- **`AddIncidence` reports both participants** — the edge-vertex and the member — because a consumer
+  watching only the member would otherwise never learn it joined a relation.
+- **May over-report, never under-reports.** `SetProperty` counts even when the value is unchanged.
+- **`RestoreVertex` records nothing and does not move the revision.** A snapshot reload is a new
+  baseline, not a hundred thousand changes.
+
+No incidence-removal kind exists, and that is settled rather than pending: Invariant 3.
+
+`RevisionCache<T>` is the consumer-side shape most callers want first — coarse by design (any write
+invalidates it) and not thread-safe by design (one cursor per reader). Worked example:
+`samples/Topos.Samples.ChatMemory`'s `RankByImportance`/`MostConnectedEntities`.
+See [`USAGE_PATTERNS.md`](USAGE_PATTERNS.md) Pattern 12.
+
 #### `LabelPropagation`
 
 Community detection by label propagation. GDS-verified (`gds.labelPropagation`).
@@ -1048,6 +1129,47 @@ Returns `0.0` for an edgeless graph. **Asymmetry to know:** vertices missing fro
 excluded from the internal-edges numerator but grouped into a synthetic community (key `-1`) for the
 degree-sum-of-squares penalty — so omitting vertices can only push Q down, never up. Pass a partition
 covering every vertex for a meaningful score. `[verified:src=src/Topos.Hypergraph/Modularity.cs:15-28]`
+
+#### `SDomain` and the s-connectivity family
+
+M11 phase 2 — s-connected components, the s-line-graph, and s-distance/eccentricity/diameter.
+`[verified:src=src/Topos.Hypergraph/IHypergraphQuery.SConnectivity.cs]`
+
+```csharp
+public enum SDomain { Vertices, Hyperedges }
+
+// default interface methods on IHypergraphQuery (which is `partial`):
+IReadOnlyList<IReadOnlyList<Handle>> GetSConnectedComponents(int s = 1, SDomain domain = SDomain.Vertices);
+IReadOnlyDictionary<Handle, IReadOnlyList<Handle>> GetSLineGraph(int s = 1, SDomain domain = SDomain.Hyperedges);
+int? GetSDistance(Handle from, Handle to, int s = 1, SDomain domain = SDomain.Vertices);
+int? GetSEccentricity(Handle of, int s = 1, SDomain domain = SDomain.Vertices);
+int? GetSDiameter(int s = 1, SDomain domain = SDomain.Vertices);
+```
+
+**s-adjacency is two relations, not one.** On `SDomain.Vertices`, two vertices are s-adjacent when
+they are co-members of ≥ `s` common hyperedges. On `SDomain.Hyperedges`, two hyperedges are
+s-adjacent when they share ≥ `s` common member vertices — `SWalk`'s relation. Raising `s` is a
+strictly stricter threshold, so components only ever split as `s` grows and distances only ever
+lengthen; that is the whole point of the parameter.
+
+**The defaults differ per method on purpose** — each is the domain that method's specification
+defines (`ALGORITHM_SPEC.md` §5.1-5.3). Pass `domain:` explicitly when it matters.
+
+Three behaviors worth knowing before you compare results with another library:
+
+- **`SDomain.Vertices`'s node set excludes handles that belong to no hyperedge** — they have no
+  s-adjacency at any `s`. `SDomain.Hyperedges` keeps every hyperedge, including one too small to be
+  s-adjacent to anything, which shows up as an isolated node.
+- **Singleton components are returned.** HyperNetX's `s_connected_components` drops them by default.
+- **`GetSDiameter`/`GetSEccentricity` answer on disconnected hypergraphs**, maximizing over the
+  pairs that *are* s-connected; HNX raises instead. `GetSDiameter` returns `null` only when no two
+  distinct nodes are s-connected.
+
+Neo4j GDS structurally cannot verify any of this — "shares ≥ `s` members" has no meaning in a binary
+projection. Verification is `ALGORITHM_GAP_LIST.md` §3's ladder instead: differential parity against
+HyperNetX **and** xgi, metamorphic properties, hand-computed goldens, and reduction anchors pinning
+`s=1` onto the GDS-verified `GetConnectedComponents`/`GetShortestPathLength` and the hyperedge domain
+onto `SWalk`. See `docs/HNX_ORACLE_SETUP.md`.
 
 #### `Centrality`
 
@@ -1753,14 +1875,14 @@ project's `.mcp.json`):
 `[verified:src=samples/Topos.Samples.McpAgent/.mcp.json.example]`
 `[verified:src=samples/Topos.Samples.McpAgent/README.md]`
 
-Then restart your agent. It discovers the 19 tools automatically via MCP's `tools/list` and can
+Then restart your agent. It discovers the 22 tools automatically via MCP's `tools/list` and can
 call them via `tools/call`.
 
 > **Build first:** `dotnet build src/Topos.Hypergraph.Mcp -c Release` from the repo root before
 > the agent first spawns it (the `--no-build` flag assumes a built binary).
 > `[verified:src=samples/Topos.Samples.McpAgent/README.md:9]`
 
-### 6.3 The 19 tools
+### 6.3 The 22 tools
 
 Each is a `[McpServerTool]` method on `ToposMcpServer`, wrapping the cited primitive. Tool names
 use `snake_case` (MCP convention); parameters are JSON.
@@ -1798,6 +1920,20 @@ throw `ArgumentException`. `[verified:src=src/Topos.Hypergraph.Mcp/TypeMapping.c
 > **Type narrowness is deliberate for v1.** `int`, `long`, `DateOnly`, `byte`, and custom types
 > aren't in the tagged union — agents overwhelmingly store names, scores, flags, and embeddings,
 > and an agent wanting a date can store an ISO string. Adding more types is a v1.1 concern.
+
+#### Change tracking (M13)
+
+How an agent notices its own world model moved, instead of re-reading it to find out.
+
+| Tool | Wraps | Source |
+|---|---|---|
+| `current_revision` | `HypergraphKernel.CurrentRevision` — O(1); same number twice means nothing changed | `[verified:src=src/Topos.Hypergraph.Mcp/ToposMcpServer.cs]` |
+| `enable_change_log` | `EnableChangeLog(capacity)` — off by default; capacity counts *distinct handles*, not writes | `[verified:src=src/Topos.Hypergraph.Mcp/ToposMcpServer.cs]` |
+| `changes_since` | `ChangesSince(revision, out overflowed)` — handles touched since your cursor, with their kinds | `[verified:src=src/Topos.Hypergraph.Mcp/ToposMcpServer.cs]` |
+
+> **`overflowed` is carried in the result, not signalled by an empty list.** "Nothing happened" and
+> "you fell too far behind, re-read everything" are opposite conclusions, and an agent that confused
+> them would confidently act on a stale world model. Check the flag before trusting the list.
 
 #### Kernel-level query (role-blind, topology-only)
 

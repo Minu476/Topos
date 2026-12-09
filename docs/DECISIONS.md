@@ -459,7 +459,7 @@ In priority order:
   progress" waiting on OSS-timing decisions that aren't imminent — keeps the roadmap status
   honest.
 - **What it changes:** No code. Status framing only, in `AGENTS.md` and
-  `docs/SESSION_HANDOFF.md` — M8 moves from "in progress" to "done (API-stability scope);
+  `docs/process/SESSION_HANDOFF.md` — M8 moves from "in progress" to "done (API-stability scope);
   HIF/docs-site/NuGet-publish remain separately gated, not blockers."
 
 ### 2026-07-25 — M9 SCOPED: layer-1 role-aware directed traversal package
@@ -873,6 +873,60 @@ In priority order:
 - **Not done here:** republishing to NuGet under the new versions (a separate, permanent action
   requiring an explicit go-ahead), and unlisting the mis-ordered `0.1.0-m*` versions.
 
+---
+
+### 2026-09-06 — M12 SCOPED AND IMPLEMENTED: `Topos.Hypergraph.Living`, timestamped observation-chain package
+
+- **Decider:** Nasser, executed by Sonnet 5.
+- **Question:** an extended discussion (with GPT, then with Claude, in a downstream consumer's
+  session) about making a Topos-based hypergraph "live"/adaptive rather than a disposable snapshot
+  produced a wishlist — persistent entity identity, continuous state, temporal history,
+  uncertainty, evolving hyperedge membership, event lifecycle, learned state transitions, agents
+  reading/writing the world model. On investigation nearly all of it already existed as composable
+  Topos primitives (`Handle`, `VertexStatus` dormancy, `PropertyKey<T>`, `AssertionMode`,
+  `Provenance`, `EdgeStatistics`, `LearnableEdge`, nested reification, `Topos.Hypergraph.Mcp`) —
+  except one real gap: `PropertyKey<T>` is present-only (`SetProperty` overwrites the previous
+  value), and nested reification answers "derived from what," not "what was this entity's own
+  timeline." Does that gap warrant a new package, and what exactly does it contain?
+- **Decision:** yes — a new package, `Topos.Hypergraph.Living` (own assembly, mirroring the M9
+  `Topos.Hypergraph.Knowledge` packaging precedent exactly), providing one static extension-method
+  class, `ObservationChain`, over existing primitives. No new kernel primitives, no vertex
+  subclassing — `docs/CONCEPTS.md`'s "what Topos is not" is explicit that a hypothesized/evolving
+  concept is a regular `Vertex` with properties, never a different kind of vertex, and the same
+  discipline applies here: a "living" entity is a regular vertex with an observation chain attached,
+  never a `LivingVertex`. Each state-change is reified as its own edge-vertex, incident to the
+  entity it describes and, except at genesis, to its immediate predecessor — a backward-linked list
+  walked newest-to-oldest via `RecordObservation`/`RecordedAt`/`EntityOfObservation`/
+  `PreviousObservation`/`ObservationHistory`. Two deliberate non-features: no library-shipped role
+  enum (plain `byte` parameters only, matching `DirectedTraversal`'s exact style — a documentation-
+  only example enum is all `USAGE_PATTERNS.md` Pattern 10 ships), and no "find latest observation"
+  method (callers track their own head as an ordinary `PropertyKey<Handle>` on the entity — no
+  derived state the library would have to invent or keep correct).
+- **Rationale:** the gap is real (present-only properties genuinely can't answer "what was the
+  timeline"), but everything needed to fill it already exists as composable primitives — this is a
+  documentation-and-thin-API package exactly like M9's `Topos.Hypergraph.Knowledge`, not a kernel
+  change. Declining a "find latest" method matches `ROLE_CONVENTIONS.md`'s prior refusal to add
+  machinery (a role registry) for a problem an explicit, cheap caller-side workaround already
+  solves. Confirmed via a dedicated test (`DormantObservation_StillResolvesInHistoryWalk`) that
+  Invariant 1 means marking an observation dormant does not hide it from history — that's an
+  explicit documented finding in both `USAGE_PATTERNS.md` and `API_REFERENCE.md`, not just a test.
+- **What it changes:** new `src/Topos.Hypergraph.Living/` (`Topos.Hypergraph.Living.csproj`,
+  `ObservationChain.cs`) and `tests/Topos.Hypergraph.Living.Tests/`
+  (`Topos.Hypergraph.Living.Tests.csproj`, `ObservationChainTests.cs`, 12 tests); both added to
+  `Topos.sln` via `dotnet sln add`. `docs/USAGE_PATTERNS.md` gains Pattern 10;
+  `docs/API_REFERENCE.md` gains a Living section. `samples/Topos.Samples.ChatMemory/ChatMemory.cs`
+  gains `RecordFactStatusChange`/`FactStatusHistory` (a fact's `AssertionMode` changing over time)
+  as the in-repo consumer, with `ChatMemory.csproj` gaining a `Topos.Hypergraph.Living` project
+  reference and `ChatMemoryTests.cs` gaining 3 new tests. Package version `0.2.0-m.12` (next
+  unclaimed milestone suffix; `0.2.0` base unchanged per the prior NuGet version-scheme decision).
+  Full solution suite: 248/248 passing (up from 233), zero regressions. No kernel changes.
+- **Not done here:** NuGet publishing of the new package (a separate action requiring explicit
+  go-ahead, same as every prior publish decision); generic `TRole`-typed overloads analogous to
+  `RoleExtensions` (deferred until a second consumer hits friction with the plain-`byte`/cast
+  pattern, same M8 precedent that delayed `Knowledge`'s own generic overloads); a symmetric
+  forward-pointing index for chronological (oldest-first) traversal without a caller-side
+  `.Reverse()`.
+
 ### 2026-09-12 — MCP `reset_kernel` blessed as documented scope (19th tool); `DirectedBfs` handle-validation gap closed
 
 - **Decider:** Nasser, after a post-hoc review by GLM-5.2 (ZCode) of the Antigravity/Gemini fix
@@ -897,6 +951,220 @@ In priority order:
   `README.md` / `docs/SPECIFICATION.md` / `docs/Documentation.md` / `docs/MCP_SERVER_SPEC.md` /
   this file (this session). Historical "18 tools" statements inside the frozen M10 record and the
   2026-07-27 dogfood log are left as history; the parentheticals elsewhere carry the change.
+
+### 2026-09-16 — M11 PHASE 2 IMPLEMENTED: s-connected-components, s-line-graph, s-diameter; HNX/xgi oracle stood up
+
+- **Decider:** Nasser, executed by Opus 5 in the same session. Closes the remaining three items of
+  `ALGORITHM_GAP_LIST.md` §2's six-item must-have shortlist, left open by the 2026-07-30 phase 1
+  entry ("M11 phase 2 ... needs the HNX oracle project scoped in spec §3.1/§6.1, not started").
+- **Question:** four things needed deciding or resolving before this could ship.
+  1. **`ALGORITHM_SPEC.md` §6.1 (never formally decided — the only §6 fork without an entry):**
+     Docker sidecar or Python subprocess for the HNX oracle?
+  2. **An unflagged contradiction inside the spec, found while executing it:** §5.1's signature and
+     its §4.5 reduction anchor define s-connected-components over **vertices** ("two vertices ...
+     pairwise sharing ≥ s hyperedges", "s=1 reduces to `GetConnectedComponents`"), while its own
+     implementation note says "reuse `SWalk`", and `SWalk` is **hyperedge**-based (two hyperedges
+     sharing ≥ s vertices). These are duals, not the same computation; HNX's oracle defaults to the
+     edge reading. §5.3's `GetSDiameter` carries the identical split (HNX `diameter` vs
+     `edge_diameter`). Picking one silently would have been a wrong-by-definition bug of exactly
+     the kind the task brief warned this work is prone to.
+  3. **A semantic divergence from the oracle, found by probing HNX rather than reading about it:**
+     HNX's `diameter`/`edge_diameter`/`s_eccentricity` *raise* unless the whole hypergraph is
+     s-connected, where §5.3 asks for "the maximum s-distance over all reachable pairs."
+  4. Version-control handling, given ~489 lines of uncommitted M12 `Living` work already in the tree.
+- **Decision:**
+  1. **Docker by default, with a documented local-interpreter escape hatch** —
+     `TOPOS_HNX_ORACLE_IMAGE` / `TOPOS_HNX_ORACLE_PYTHON`, mirroring `Neo4jTestConfig`'s existing
+     env-var-driven shape. §6.1's fork turned out to be softer than it reads: HNX is a library with
+     no server, so there is nothing to be a *sidecar* to, and the two options are one code path with
+     the interpreter located differently. Both are verified working.
+  2. **Both domains ship**, behind an `SDomain` parameter defaulted per method to whatever that
+     method's own spec section defines: `GetSConnectedComponents`/`GetSDiameter` default to
+     `SDomain.Vertices` (§5.1/§5.3's wording), `GetSLineGraph` defaults to `SDomain.Hyperedges`
+     (§5.2's wording). This keeps every call shape the spec wrote, and it buys more than it costs —
+     each domain anchors a *different* oracle, so shipping both gains verification surface rather
+     than spending it.
+  3. **Implement the spec, assert the divergence.** Topos maximizes over the pairs that are
+     s-connected (defined on every input); the parity tests pin both halves — agreement where HNX
+     is willing to answer, and HNX's refusal where it is not.
+  4. Own branch (`m11-phase2-s-connectivity`), own commit, M12 work left untouched.
+- **What shipped:**
+  - `SDomain` (`src/Topos.Hypergraph/SDomain.cs`) — the vertex/hyperedge duality, with the reason
+    each domain exists written down at the point of use.
+  - `SAdjacency` (`src/Topos.Hypergraph/SAdjacency.cs`, internal) — the shared derivation. Both
+    domains are one routine with the two sides swapped. Uses co-occurrence counting (one pass over
+    the groups that exist) rather than the spec's budgeted O(V²·E) pairwise set-intersection: same
+    answer, strictly less work, no new storage or index — so it is not the kind of speculative
+    optimization the M0 benchmark gate exists to hold back.
+  - `IHypergraphQuery.SConnectivity.cs` — five default interface methods:
+    `GetSConnectedComponents`, `GetSLineGraph`, `GetSDistance`, `GetSEccentricity`, `GetSDiameter`.
+    `IHypergraphQuery` became `partial` to hold them in their own file (which is the shape spec
+    §5.1-5.3's own code blocks are written in). `GetSDistance` and `GetSEccentricity` are beyond the
+    three signatures the spec names: §5.3's *title* covers eccentricity but gives it no signature,
+    and a diameter with no distance function underneath it is an odd public surface. Both have
+    direct HNX oracles, so each one adds verification rather than only surface.
+  - `tests/Topos.Tests.HnxOracle/` — new test project mirroring `Topos.Tests.GdsOracle`: pinned
+    `python:3.11-slim` + `hypernetx==2.4.3` + `xgi==0.10.2` image, a JSON-over-stdin/stdout worker,
+    env-var config, once-per-run reachability probe, soft-skip when unreachable. Documented in
+    `docs/HNX_ORACLE_SETUP.md`.
+  - 37 new kernel tests and 10 new oracle-parity tests. Full suite **251 → 298, all passing**.
+    (298 counts the whole working tree, which also carries M12's `Living` work, uncommitted at
+    the time. This milestone's own commit checked out alone reports **283** — the same 47 new
+    tests on a tree without M12's 15.)
+- **Rationale:** the verification is the point of this work, so it is worth being precise about what
+  was actually achieved. Unlike phase 1 — which shipped with its six GDS-parity tests soft-skipping,
+  because no Neo4j was reachable in that session — **every parity test here ran live** against
+  HyperNetX 2.4.3 and xgi 0.10.2 in the pinned container, and passed. Concretely, that is
+  `ALGORITHM_GAP_LIST.md` §3's ladder with no rung assumed: T2 differential parity against HNX on
+  both domains, plus xgi as a second independent lineage on the line graph (and HNX-vs-xgi agreement
+  asserted separately, so a disagreement between *them* reads as a finding about the definition
+  rather than as a Topos failure); T3 metamorphic properties (s-monotonic refinement, partition,
+  symmetry, distance identity/symmetry/triangle-inequality, distance monotonicity in s, diameter =
+  max eccentricity); T4 hand-computed goldens on two fixtures; and T5 reduction anchors pinning s=1
+  onto the GDS-verified `GetConnectedComponents` and `GetShortestPathLength`, and the hyperedge
+  domain onto the pre-existing `SWalk` — cross-checked rather than implemented by delegation, so a
+  regression in either surfaces as a disagreement instead of being inherited silently.
+- **What it changes:** `src/Topos.Hypergraph/SDomain.cs`, `SAdjacency.cs`,
+  `IHypergraphQuery.SConnectivity.cs` (all new), `src/Topos.Hypergraph/IHypergraphQuery.cs`
+  (declaration made `partial`; no behavior change); `tests/Topos.Hypergraph.Tests/SFixtures.cs`,
+  `SConnectedComponentsTests.cs`, `SLineGraphTests.cs`, `SDistanceAndDiameterTests.cs` (new);
+  `tests/Topos.Tests.HnxOracle/*` (new project, added to `Topos.sln`);
+  `docs/HNX_ORACLE_SETUP.md` (new); `docs/ALGORITHM_SPEC.md` (§3.1, §5.1-5.3, §6.1 updated to record
+  what was decided); `docs/API_REFERENCE.md`; this file. The kernel's existing public surface is
+  untouched — purely additive, no storage-contract or concurrency-model change (spec §8).
+- **What's still open, explicitly not this pass:** **no NuGet publish and no version bump** —
+  `Topos.Hypergraph.csproj` stays at `0.2.0-m.11`, needing a separate explicit go-ahead. When that
+  comes, the scheme question is whether phase 2 is `0.2.0-m.11.2` (dotted, so it sorts numerically
+  above `-m.11` — the rule the 2026-08-03 entry established) or a plain minor bump; that is a
+  decision, not a default, which is why it is recorded here rather than made. Also open: spec §7's
+  exit-criterion items 2/3/5 — RLB and NexusVerifier adopting the new surface as real consumers.
+  RLB is mid-repair on its own correctness issues, so forcing cross-repo adoption now would be
+  premature; it is the natural follow-on once RLB is stable, not a blocker on this milestone.
+  Nested hyperedges (a Role:Edge vertex that is a member of another hyperedge) are covered by the
+  in-process tests but deliberately excluded from the oracle fixtures — HNX has one flat namespace
+  for nodes and edges, so the two models genuinely differ there; `HnxExport` throws rather than
+  exporting something HNX would quietly reinterpret.
+
+### 2026-09-16 — INVARIANT 3 DECLARED: an incidence is never removed
+
+- **Decider:** Nasser, executed by Opus 5 in the same session. Closes `LIVING_GRAPH_SPEC.md` §6.5 —
+  the first and so far only resolved fork in the M13 proposal.
+- **Question:** the kernel has no `RemoveIncidence`; `AddIncidence` has no counterpart, so a
+  hyperedge's membership is grow-only. Found while reviewing whether `Topos.Hypergraph.Living` is
+  ready to build on. **Nothing said whether that was a deliberate constraint or an unbuilt feature.**
+  `CONCEPTS.md` stated Invariant 1 about *vertices* only ("a vertex, once created, is never
+  removed") and said nothing about incidences, so a reader reasonably concluded membership was
+  editable. The M12 entry above also lists "evolving hyperedge membership" among the wishlist items
+  already covered by existing primitives — true only in the supersede-and-tombstone sense, not
+  literally. The ambiguity had to be settled before M13's change-feed vocabulary could be fixed,
+  because a feed must be able to express every kind of change the graph admits.
+- **Decision:** declare it. **Invariant 3 — an incidence is never removed.** A membership, once
+  recorded, is permanent: a relation can gain members, never lose one. **Zero code changed** — this
+  documents behavior the kernel has had since M0, it does not alter it.
+- **Rationale:** it matches what the code already does, and the property it protects is load-bearing
+  for everything above it. Invariant 1 makes a `Handle` safe to hold for a long time; Invariant 3 is
+  its structural half, making an `Incidence` safe to hold — a membership read yesterday still
+  describes the graph today. The line the kernel draws is now stateable in one sentence:
+  **properties are mutable, structure is append-only.** `SetProperty` overwrites and `RemoveProperty`
+  deletes because a property is a claim about the present; an `Incidence` is a claim that a relation
+  *was asserted*, and revising the present must not silently rewrite that. Option (b) — adding
+  `RemoveIncidence` — would have reopened a storage-contract question the architecture treats as
+  closed, and would have made provenance edges and `Living`'s observation chains conditional rather
+  than guaranteed.
+- **What it changes:** `docs/CONCEPTS.md` and `docs/Documentation.md` §2.3 ("The two invariants" →
+  "The three invariants", plus the Invariant 3 section); `docs/SPECIFICATION.md`'s locked-decision
+  table row (`4 primitives + 2 invariants` → `+ 3`, amended-with-date, following the same convention
+  the 2026-07-24 concurrency amendment used); `docs/USAGE_PATTERNS.md` **Pattern 11 — Revising a
+  relation: supersede, don't edit** (new: the sanctioned idiom, what it buys, how to read only
+  current relations, and the accumulation cost it carries); `docs/API_REFERENCE.md`'s `Incidence`
+  section; `HypergraphKernel`'s class doc and `AddIncidence`'s XML doc;
+  `docs/LIVING_GRAPH_SPEC.md` §5.3/§6.5 marked resolved. Two new tests in `InvariantTests` —
+  `NoIncidenceRemovalExists` (reflection: fails if a removal-shaped method is ever added, so the
+  invariant is revisited deliberately rather than eroded in a routine change) and
+  `Membership_SurvivesDormancyOfEveryParticipant` (the operational consequence: superseding never
+  destroys the original membership). Suite 298 → 300.
+- **Historical statements left as history**, per the convention the 2026-09-12 entry established:
+  `SPECIFICATION.md`'s "The 2 invariants enforced" in the frozen M0 milestone row and its
+  "four-primitive + two-invariant shape" origin note, and `ALGORITHM_SPEC.md` §4's "or the two
+  invariants" — all were accurate when written. The live statements carry the change.
+- **What's still open:** the other six forks in `LIVING_GRAPH_SPEC.md` §6, and the M13 proposal
+  itself, which remains unapproved and unbuilt.
+
+### 2026-09-16 — M13 IMPLEMENTED: change tracking (`CurrentRevision`, `ChangesSince`, `RevisionCache<T>`)
+
+- **Decider:** Nasser, executed by Opus 5 in the same session. Nasser resolved §6.5 explicitly (see
+  the Invariant 3 entry above), then delegated the remaining six `LIVING_GRAPH_SPEC.md` §6 forks to
+  that document's own recommendations. Every one is recorded inline in the spec and can be
+  overturned; none was silently assumed.
+- **Question:** M12 concluded that making a Topos graph "live" needed one thing — entities had no
+  timeline — and shipped `Living` to close it. That was right about the half it examined and stopped
+  one step early. "Living" has two halves: **recording** change, which M12 did, and **noticing** it,
+  which nothing in Topos could. A grep of the kernel for `event`, `INotify*`, `Changed`, `Revision`,
+  `Epoch` or `Version` returned zero hits outside doc comments, so every consumer wanting to stay in
+  sync had to rescan the whole graph and diff it by hand.
+- **Decision and what shipped:**
+  - **`CurrentRevision`** (`HypergraphKernel`) — monotonic, always on, one increment per write that
+    actually changed something. "Has the graph moved?" becomes an integer compare instead of an O(V)
+    rescan. Hooked into six of the seven write methods; `RestoreVertex` deliberately stays silent
+    (§6.6 — a reload is a new baseline, not a hundred thousand changes).
+  - **`ChangesSince(revision, out bool overflowed)`** + `ChangeKind`/`GraphChange` — an opt-in
+    (§6.1), bounded (§6.3), per-handle-coalescing (§6.2) ring on the kernel (§6.4), pull-only
+    (§6.7). `overflowed` is an `out` parameter precisely so it cannot be ignored: a feed that drops
+    changes silently is worse than no feed, because consumers trust it.
+  - **`RevisionCache<T>`** — the consumer-side shape most callers want first: a whole-graph
+    derivation that recomputes only when the graph moved.
+  - **Three MCP tools** (`current_revision`, `changes_since`, `enable_change_log`), taking the
+    server's surface from 19 to 22 — how an agent notices its own world model moved.
+  - **52 new tests** across five classes, and `docs/M13_BENCHMARK_RESULTS_2026-09-16.md`.
+    Suite **300 → 352**, full solution green in Release.
+- **Rationale, and the two things worth reading:**
+  1. **A bug the verification ladder caught that review would not have.** The first ring retired a
+     handle's old slot and appended a fresh one, so the write cursor advanced on *every* write and a
+     single hot handle still cycled the ring and evicted everything else — the coalescing claim in
+     the spec and in the class doc was simply false. Every hand-written case passed except the one
+     that asserted the capacity claim directly. Fixed by updating slots in place, which costs a sort
+     on the read side (`ChangeLog`'s class doc carries the reasoning).
+  2. **A concurrency test that could not fail, caught by the gate that exists to catch it.** Per the
+     handoff discussion, the rule was: demonstrate each concurrency test failing against a
+     deliberately broken implementation before trusting it. Reversing the publish ordering broke
+     `ReadersNeverSeeARevisionTheLogHasNotRecorded` as expected. **Removing every lock from
+     `ChangeLog` did not break the tearing test at all** — its assertion (`Revision > 0 && Kind !=
+     None`) was too weak to detect a torn 16-byte struct read. Rewritten around an invariant tearing
+     must break: a writer that only calls `CreateVertex` makes handle #i's revision exactly i+1, so
+     a torn entry pairs a fresh revision with a stale handle. The rewritten test fails in
+     milliseconds without the locks. **Without the gate it would have shipped as a passing test that
+     verified nothing** — which is the exact failure mode that made this the one item flagged as not
+     safe to hand off blind.
+- **Measured, not claimed** (`docs/M13_BENCHMARK_RESULTS_2026-09-16.md`): the log costs ≈12 ns per
+  property write and ≈21–26 ns per vertex creation — 2.4–3.3× on a kernel write, negligible against
+  any real per-step budget. That ratio is the evidence for §6.1's opt-in call. Coalescing verified
+  under a hot handle. **One flagged concern, not resolved:** `ChangesSince` allocates ~100 KB per
+  call on a full ring, benign under the documented counter-guarded usage and steady Gen0 pressure
+  under undisciplined polling. Three options noted, none taken.
+- **What it changes:** `src/Topos.Hypergraph/GraphChange.cs`, `ChangeLog.cs`, `RevisionCache.cs`
+  (new); `HypergraphKernel.cs` (revision + log surface, six write methods instrumented);
+  `src/Topos.Hypergraph.Mcp/` (three tools, two DTOs);
+  `tests/Topos.Hypergraph.Tests/{Revision,ChangeLog,ChangeLogProperty,ChangeLogDiffParity,ChangeLogConcurrency,RevisionCache}Tests.cs`
+  (new); `benchmarks/Topos.Hypergraph.Benchmarks/ChangeLogBenchmarks.cs` (new);
+  `samples/Topos.Samples.ChatMemory/` + its tests (first real consumer);
+  `docs/M13_BENCHMARK_RESULTS_2026-09-16.md` (new), `docs/LIVING_GRAPH_SPEC.md` (all forks resolved,
+  status + exit criterion updated), `USAGE_PATTERNS.md` Pattern 12, `API_REFERENCE.md`,
+  `Documentation.md`, `README.md`, `AGENTS.md`, `MCP_SERVER_SPEC.md`, `SPECIFICATION.md` (tool
+  count), this file. **No storage-contract change; both invariants and Invariant 3 intact.**
+- **The concurrency model, honestly:** this is the first Topos feature whose correctness *depends*
+  on the threading model rather than merely respecting it, which `ALGORITHM_SPEC.md` §8's "no
+  concurrency-model changes" did not anticipate. SWMR is not overturned — one writer, concurrent
+  readers — but a queue written by the writer and read concurrently is a new shape of shared state
+  in it. That is why §3.3's stress test and §3.4's benchmark were treated as requirements rather
+  than niceties, and why the ring is the boring `ReaderWriterLockSlim` design the M0 record argues
+  for rather than the lock-free one the problem invites.
+- **What's still open:** **exit item 4's cross-repo half.** In-repo, `ChatMemory` now gates its two
+  whole-graph derivations on the revision, with tests asserting the recompute count — that proves
+  the API is usable. It does not prove it is *sufficient* for a consumer that did not help design
+  it, and the hand-rolled poll-and-diff loops this milestone was written about live in RLB,
+  NexusVerifier and TradingSystem. That conversion is the real test and it has not happened. Also
+  open: the `ChangesSince` allocation above; push notification (§6.7, deliberately deferred); and
+  **no NuGet publish or version bump** — packages stay where they are, pending a separate go-ahead.
 
 ---
 

@@ -474,6 +474,209 @@ graph. Worked example: `samples/Topos.Samples.ChatMemory.RecordDerivation` +
 
 ---
 
+## Pattern 10 — Living entities: timestamped state history
+
+**When to use:** when an entity's own state changes over time and you need more than "what is it
+now" — you need "what was it, and when did it change." `PropertyKey<T>` is present-only (a
+`SetProperty` call overwrites the previous value); nested reification (Pattern 2) answers "derived
+from what," not "what was this entity's own timeline." This pattern is how to keep that timeline
+without any new kernel storage. Requires the `Topos.Hypergraph.Living` package (M12).
+
+Each state-change is reified as its own observation vertex (`VertexRoles.Edge`), incident to the
+entity it describes and, except at genesis, to the immediately-preceding observation — a
+backward-linked list of snapshots per entity, exactly Pattern 2's "edges as vertices" applied to
+time. `[verified:src=src/Topos.Hypergraph.Living/ObservationChain.cs]`
+
+```csharp
+using Topos.Hypergraph;
+using Topos.Hypergraph.Living;
+
+// Example only — define your own role bytes, per ROLE_CONVENTIONS.md.
+public enum ObservationRole : byte { Entity = 0, Previous = 1 }
+
+var kernel = new HypergraphKernel();
+Handle fact = kernel.CreateVertex(VertexRoles.Edge);
+
+// Track the current head as an ordinary property on the entity — no "find latest" scan needed.
+PropertyKey<Handle> head = kernel.ResolveProperty<Handle>("currentObservation");
+
+Handle obs1 = kernel.RecordObservation(fact, (byte)ObservationRole.Entity, previous: null,
+    (byte)ObservationRole.Previous, DateTimeOffset.UtcNow);
+kernel.SetProperty(head, fact, obs1);
+
+// ... time passes, the fact's status changes ...
+Handle? priorHead = kernel.TryGetProperty(head, fact, out var h) ? h : null;
+Handle obs2 = kernel.RecordObservation(fact, (byte)ObservationRole.Entity, priorHead,
+    (byte)ObservationRole.Previous, DateTimeOffset.UtcNow);
+kernel.SetProperty(head, fact, obs2);
+
+// Walk the full history, newest first.
+IHypergraphQuery query = kernel;
+foreach (Handle o in query.ObservationHistory(obs2, (byte)ObservationRole.Previous))
+{
+    DateTimeOffset? when = kernel.RecordedAt(o);
+    // ... read whatever PropertyKey<T> properties this domain attached to `o` — an AssertionMode,
+    // an EdgeStatistics confidence, a position, anything (Pattern 6's LearnableEdge included) ...
+}
+```
+
+**Keep both a "current" property and the observation chain — they answer different questions.**
+Most consumers still want to `SetProperty` the entity's own property directly for O(1) "what is it
+now" reads, *and* append an observation for O(n) "how did it get here" history. These aren't
+redundant: the property is the cache, the chain is the audit trail.
+`[verified:src=src/Topos.Hypergraph.Living/ObservationChain.cs:9-15]`
+
+`ObservationHistory` walks **newest → oldest** — the only direction a backward-linked list supports
+without buffering — and is lazy (`yield return`), so `.Take(5)`/`.TakeWhile(...)` on the returned
+sequence stops early without materializing the whole chain. Call `.Reverse()` on a materialized list
+if you want chronological order.
+
+> **`Topos.Hypergraph.Living` deliberately does not offer a "find the latest observation for this
+> entity" method.** "Latest" has no unambiguous answer from topology alone — it would need either an
+> O(n) reverse-index scan the library would have to build and maintain, or a fragile timestamp
+> tie-break (clock skew, replayed/imported history, or two observations sharing a timestamp are all
+> ambiguous). Track the head yourself instead, as the example above does — an ordinary
+> `PropertyKey<Handle>` on the entity, updated on every `RecordObservation` call. This costs no new
+> API surface and round-trips through `Topos.Hypergraph.Persistence` for free, since it's just
+> another property. Same discipline `ROLE_CONVENTIONS.md` already applied when it declined to add a
+> role registry for a problem an explicit caller-side pattern solves just as well.
+
+**Marking an observation dormant does not "retire" it from history.** Invariant 1 (dormant vertices
+are tombstoned, never deleted) means `SetDormant` on an old observation leaves it fully resolvable
+in `ObservationHistory` walks — dormancy and history are orthogonal. If you want to stop walking
+past some point, truncate the walk itself (`.TakeWhile(...)`, or start from an earlier head).
+`SetDormant`/`Reactivate` stay meaningful for the *entity* vertex (e.g. "no longer tracked") — that
+is unrelated to, and does not interact with, its observation chain.
+
+Worked example — a fact's epistemic status (`AssertionMode`) changing from `Hypothesized` to
+`Asserted` over the course of a conversation: `samples/Topos.Samples.ChatMemory.RecordFactStatusChange`
+/ `.FactStatusHistory`. `[verified:src=samples/Topos.Samples.ChatMemory/ChatMemory.cs]`
+
+---
+
+## Pattern 11 — Revising a relation: supersede, don't edit
+
+A fact was asserted with the wrong participants, or a relation stopped holding. There is no
+`RemoveIncidence` — **Invariant 3: a membership, once recorded, is permanent** (see
+[`CONCEPTS.md`](CONCEPTS.md)). The kernel's line is that *properties are mutable, structure is
+append-only*, so you revise a relation the way you would revise a ledger: by writing a correcting
+entry, not by erasing the original.
+
+```csharp
+enum FactRole : byte { Subject = 1, Object = 2, Supersedes = 3 }
+
+// The original assertion, which turned out to name the wrong object.
+var original = kernel.CreateVertex(VertexRoles.Edge);
+kernel.AddIncidence(original, alice, (byte)FactRole.Subject, 0);
+kernel.AddIncidence(original, acme,  (byte)FactRole.Object,  1);
+
+// Revise it: a new hyperedge with the corrected members, pointing at what it replaces.
+var corrected = kernel.CreateVertex(VertexRoles.Edge);
+kernel.AddIncidence(corrected, alice,     (byte)FactRole.Subject,    0);
+kernel.AddIncidence(corrected, initech,   (byte)FactRole.Object,     1);
+kernel.AddIncidence(corrected, original,  (byte)FactRole.Supersedes, 2);   // nested reification
+
+// Retire the original. It stays resolvable forever (Invariant 1) — retired, not erased.
+kernel.SetDormant(original);
+```
+
+Three things this buys that an in-place edit would not:
+
+- **The revision is queryable.** `Supersedes` is an ordinary role byte, so "what did this correct?"
+  and "was this ever corrected?" are one-hop walks — see [Pattern 8](#pattern-8--directed-role-aware-traversal).
+- **Nothing dangles.** Any provenance edge that referenced `original` still resolves, because
+  Invariant 1 guarantees the vertex survives dormancy.
+- **History is the default, not a feature you remember to switch on.** This is the same shape
+  [Pattern 10](#pattern-10--living-entities-timestamped-state-history)'s observation chains use, and
+  the reason they work at all.
+
+**Reading only current relations.** Dormant edge-vertices stay in the graph, so filter them out at
+the view layer rather than by convention at each call site:
+
+```csharp
+var current = HypergraphViews.Mask(kernel, h =>
+    kernel.TryGetVertex(h, out var v) && v.Status == VertexStatus.Active);
+```
+
+**The cost to know about.** Superseding accumulates: every revision adds a hyperedge and its
+incidences, and nothing is ever reclaimed (Invariant 1 again). For a long-lived graph with
+high-churn relations, that growth is real and there is no compaction pass today — snapshot and
+reload (`Pattern 7`) is the coarse reset.
+
+---
+
+## Pattern 12 — Noticing change: the revision counter and the change feed
+
+Topos's views are live, but "live" means *recomputed*: a `Mask` predicate re-evaluates on every
+call, and anything derived from the whole graph — a PageRank ranking, a component partition — costs
+O(V) each time you ask. M13 adds the cheap question that was missing: **did anything actually
+change?**
+
+```csharp
+long cursor = kernel.CurrentRevision;   // O(1), allocation-free, always on
+// ... time passes, other code runs ...
+if (kernel.CurrentRevision == cursor) return;   // nothing happened; skip the work entirely
+```
+
+That alone is most of the win, and it costs nothing — the counter is always on.
+
+**The cached-derivation shape**, which is what most consumers actually want:
+
+```csharp
+var ranking = new RevisionCache<IReadOnlyDictionary<Handle, double>>(kernel, k => PageRank.Compute(k));
+
+var a = ranking.Value;   // computes
+var b = ranking.Value;   // free — literally the same object back
+kernel.CreateVertex();
+var c = ranking.Value;   // recomputes, because the graph moved
+```
+
+`RevisionCache<T>` is coarse on purpose: *any* write invalidates it, because `CurrentRevision` is
+one number for the whole kernel. For a whole-graph derivation that is exactly right. For something
+depending on a small subset, you want the feed below and your own invalidation rule.
+
+**When you need to know *what* changed**, not just that something did:
+
+```csharp
+kernel.EnableChangeLog(capacity: 4096);   // opt-in: every write pays for this
+long cursor = kernel.CurrentRevision;
+
+// ... writes happen ...
+
+foreach (var change in kernel.ChangesSince(cursor, out bool overflowed))
+{
+    if (change.Kind.HasFlag(ChangeKind.PropertySet)) ReindexProperties(change.Handle);
+    if (change.Kind.HasFlag(ChangeKind.IncidenceAdded)) RecomputeNeighbors(change.Handle);
+}
+if (overflowed) RebuildEverything();   // your cursor was too old; the list is only a suffix
+cursor = kernel.CurrentRevision;
+```
+
+Four things that will bite you if you skip them:
+
+- **Check `overflowed`.** It is an `out` parameter rather than a property so it cannot be ignored by
+  accident. An empty list because nothing happened and a short list because you fell behind are
+  opposite conclusions.
+- **Capacity counts distinct handles, not writes.** Entries coalesce per handle, so one vertex
+  written a million times occupies one entry. Size it against how many *different* things change
+  between your polls.
+- **Use `HasFlag`, not equality, on `Kind`.** An entry accumulates kinds over its whole life in the
+  ring, not just since your cursor.
+- **Guard `ChangesSince` with the counter.** The call allocates ~100 KB on a full ring
+  (`docs/M13_BENCHMARK_RESULTS_2026-09-16.md` §3); calling it only when `CurrentRevision` moved makes
+  that a non-issue, and calling it in a tight poll loop makes it steady GC pressure.
+
+**The feed may over-report, and will never under-report.** Writing a property back with the value it
+already had counts as a change, because detecting that would cost an equality comparison on every
+write. You may re-read something unchanged; you will not miss something that moved.
+
+**What it does not do.** There is no push notification, event or callback — this is pull-only by
+design (`LIVING_GRAPH_SPEC.md` §6.7). A reload via `Topos.Hypergraph.Persistence` is a new baseline,
+not a storm of changes: a restored kernel starts at revision 0 with an empty log, so a pre-reload
+cursor reads as overflowed, which is the correct answer.
+
+---
+
 ## Where to go next
 
 - **Look up a type used above** → [`API_REFERENCE.md`](API_REFERENCE.md).

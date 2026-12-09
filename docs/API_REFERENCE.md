@@ -70,6 +70,12 @@ does not interpret it (define yours as a `byte`-backed `enum`, see [`ROLE_CONVEN
 [`USAGE_PATTERNS.md`](USAGE_PATTERNS.md) for the two workarounds if you need per-membership data.
 `[verified:src=src/Topos.Hypergraph/Incidence.cs:6-28]`
 
+**An incidence is never removed — Invariant 3.** `AddIncidence` has no counterpart: a relation can
+gain members, never lose one. Properties are mutable, structure is append-only. To revise a
+relation, supersede it (add the corrected hyperedge, mark the old one dormant) — see
+[`USAGE_PATTERNS.md`](USAGE_PATTERNS.md) Pattern 11 and [`CONCEPTS.md`](CONCEPTS.md)'s invariants
+section. `[verified:src=src/Topos.Hypergraph/HypergraphKernel.cs:135]`
+
 ### `PropertyKey<T>`
 
 Typed identity for a property. `[verified:src=src/Topos.Hypergraph/PropertyKey.cs:16-26]`
@@ -235,8 +241,18 @@ public interface IHypergraphQuery
     bool HasCycle();
     IReadOnlyDictionary<Handle, IReadOnlyList<Handle>> GetTransitiveClosure();
     IReadOnlyList<IReadOnlyList<Handle>> GetConnectedComponents();
+
+    // ── s-connectivity family (M11 phase 2, declared in IHypergraphQuery.SConnectivity.cs) ──
+    IReadOnlyList<IReadOnlyList<Handle>> GetSConnectedComponents(int s = 1, SDomain domain = SDomain.Vertices);
+    IReadOnlyDictionary<Handle, IReadOnlyList<Handle>> GetSLineGraph(int s = 1, SDomain domain = SDomain.Hyperedges);
+    int? GetSDistance(Handle from, Handle to, int s = 1, SDomain domain = SDomain.Vertices);
+    int? GetSEccentricity(Handle of, int s = 1, SDomain domain = SDomain.Vertices);
+    int? GetSDiameter(int s = 1, SDomain domain = SDomain.Vertices);
 }
 ```
+
+The interface is `partial`: the s-connectivity family lives in its own file. See **`SDomain` and the
+s-connectivity family** under Analytics below.
 
 **Every algorithm here is role-blind and co-membership-symmetric** ("the kernel does not judge"). A
 hop is one vertex→vertex step across one hyperedge; role direction is invisible. For role-aware /
@@ -440,6 +456,104 @@ s-adjacent hyperedges; s-distance is the shortest such path. **Deliberately not 
 operates on the binary projection and has no notion of "share ≥ s members"; Topos's answer is the
 novel claim here. Both methods throw `ArgumentOutOfRangeException` eagerly (not on enumeration) if
 `s < 1`. `[verified:src=src/Topos.Hypergraph/SWalk.cs:3-14]` `[verified:src=src/Topos.Hypergraph/SWalk.cs:17-31]`
+
+### `SDomain` and the s-connectivity family
+
+M11 phase 2. Spec §5.1-5.3. `[verified:src=src/Topos.Hypergraph/IHypergraphQuery.SConnectivity.cs]`
+
+```csharp
+public enum SDomain { Vertices, Hyperedges }
+```
+
+**s-adjacency is two relations, not one**, and both are in the literature. On `Vertices`, two
+vertices are s-adjacent when they are co-members of ≥ `s` common hyperedges; on `Hyperedges`, two
+hyperedges are s-adjacent when they share ≥ `s` common member vertices (this second one is exactly
+`SWalk`'s relation). The five methods above run over either.
+
+**The defaults differ by method, deliberately** — each matches the domain its own spec section
+defines. `GetSConnectedComponents`, `GetSDistance`, `GetSEccentricity` and `GetSDiameter` default to
+`Vertices`; `GetSLineGraph` defaults to `Hyperedges`. Pass `domain:` explicitly when it matters.
+
+Node sets, which are easy to get wrong and are what oracle parity turns on:
+
+- `Vertices` — every handle that is a member of ≥ 1 hyperedge. A handle belonging to no hyperedge
+  (a freshly-created vertex; a typical hyperedge, which is not itself nested in another) is **not a
+  node** — it has no s-adjacency at any `s`. This is HNX's node set.
+- `Hyperedges` — every `VertexRoles.Edge` vertex, including one with fewer than `s` members, which
+  appears as an isolated node. HNX and xgi both do the same.
+
+Singleton components **are** returned (HNX's default drops them; `return_singletons=True` is the
+comparable mode). `GetSLineGraph` returns every node as a key, mapping to an empty list when it has
+no s-adjacent neighbor. All five throw `ArgumentOutOfRangeException` eagerly for `s < 1`, matching
+`SWalk`.
+
+**One deliberate divergence from the oracle.** HNX's `diameter`/`edge_diameter`/`s_eccentricity`
+raise unless the *whole* hypergraph is s-connected. `GetSDiameter`/`GetSEccentricity` maximize over
+the pairs that are s-connected instead (spec §5.3's own definition), so they stay defined on every
+input; `GetSDiameter` returns `null` only when no two distinct nodes are s-connected.
+`tests/Topos.Tests.HnxOracle` asserts both parity where HNX answers and HNX's refusal where it does
+not.
+
+**Verification** (`ALGORITHM_GAP_LIST.md` §3's ladder — GDS structurally cannot check any of this):
+T2 parity against HyperNetX 2.4.3 on both domains, plus xgi 0.10.2 as a second independent lineage
+on the line graph; T3 metamorphic properties; T4 hand-computed goldens; T5 anchors pinning `s=1`
+onto the GDS-verified `GetConnectedComponents` and `GetShortestPathLength`, and the hyperedge domain
+onto `SWalk`. See `docs/HNX_ORACLE_SETUP.md`.
+
+### Change tracking — `CurrentRevision`, `ChangesSince`, `RevisionCache<T>`
+
+M13. `docs/LIVING_GRAPH_SPEC.md`. The answer to "has the graph moved, and what moved?" — which
+before M13 could only be answered by rescanning and diffing by hand.
+
+```csharp
+public sealed class HypergraphKernel
+{
+    public long CurrentRevision { get; }                 // always on, O(1)
+    public bool IsChangeLogEnabled { get; }
+    public void EnableChangeLog(int capacity = 4096);    // opt-in
+    public void DisableChangeLog();
+    public IReadOnlyList<GraphChange> ChangesSince(long revision, out bool overflowed);
+}
+
+[Flags]
+public enum ChangeKind { None, VertexCreated, StatusChanged, IncidenceAdded, PropertySet, PropertyRemoved }
+
+public readonly record struct GraphChange(long Revision, Handle Handle, ChangeKind Kind);
+
+public sealed class RevisionCache<T>(HypergraphKernel kernel, Func<HypergraphKernel, T> compute)
+{
+    public T Value { get; }                 // recomputes only if the kernel was written to
+    public int Recomputations { get; }
+    public long ComputedAtRevision { get; }
+    public void Invalidate();
+}
+```
+
+**`CurrentRevision` is always on; the change log is opt-in.** One increment per write is free; the
+log costs ≈12 ns per property write and ≈21–26 ns per vertex creation — a 2.4–3.3× multiple on a
+kernel write, negligible in absolute terms, and not worth charging consumers who never read it
+(`docs/M13_BENCHMARK_RESULTS_2026-09-16.md`).
+
+Six behaviors that decide how you use it:
+
+- **Entries coalesce per handle.** Capacity is a budget of *distinct handles touched*, not of
+  writes; a hot vertex written a million times occupies one entry and evicts nothing.
+- **`Kind` accumulates over an entry's life in the ring**, not since your cursor — one ring serves
+  every reader. Test with `HasFlag`, not equality.
+- **`overflowed` is an `out` parameter, deliberately.** It means your cursor is stale and the list
+  is a suffix. It cannot be confused with "nothing happened" unless you ignore it.
+- **`AddIncidence` reports both participants** — the edge-vertex and the member — because a consumer
+  watching only the member would otherwise never learn it joined a relation.
+- **May over-report, never under-reports.** `SetProperty` counts even when the value is unchanged.
+- **`RestoreVertex` records nothing and does not move the revision.** A snapshot reload is a new
+  baseline, not a hundred thousand changes.
+
+No incidence-removal kind exists, and that is settled rather than pending: Invariant 3.
+
+`RevisionCache<T>` is the consumer-side shape most callers want first — coarse by design (any write
+invalidates it) and not thread-safe by design (one cursor per reader). Worked example:
+`samples/Topos.Samples.ChatMemory`'s `RankByImportance`/`MostConnectedEntities`.
+See [`USAGE_PATTERNS.md`](USAGE_PATTERNS.md) Pattern 12.
 
 ### `LabelPropagation`
 
@@ -727,6 +841,71 @@ IHypergraphQuery query = kernel;
 var reachable = query.DirectedBfs(start, ChainerRole.Anchor, ChainerRole.Target);
 kernel.AddIncidence(edge, target, ChainerRole.Target, ordinal: 2);
 ```
+
+---
+
+## Living — `Topos.Hypergraph.Living`
+
+Layer-1 timestamped observation-chain / state-history convenience. M12. A separate package (own
+assembly); pure consumer of `IHypergraphQuery`/`HypergraphKernel` — **no kernel changes.** Fills the
+one real gap in the "make a Topos hypergraph live/adaptive" wishlist that wasn't already covered by
+existing primitives: `PropertyKey<T>` is present-only, and nested reification answers "derived from
+what," not "what was this entity's own timeline." `[verified:docs=docs/DECISIONS.md's M12 entry]`
+
+### `ObservationChain`
+
+```csharp
+public static class ObservationChain
+{
+    // Reifies one state-change as a new edge-vertex, incident to entity (entityRole, ordinal 0) and,
+    // when previous is given, to that prior observation (previousRole, ordinal 1). Stamps recordedAt
+    // under this package's own PropertyKey<DateTimeOffset>. Returns the new observation's Handle.
+    public static Handle RecordObservation(this HypergraphKernel kernel, Handle entity, byte entityRole, Handle? previous, byte previousRole, DateTimeOffset recordedAt);
+
+    // The DateTimeOffset RecordObservation stamped on `observation`, or null if it was never created via RecordObservation.
+    public static DateTimeOffset? RecordedAt(this HypergraphKernel kernel, Handle observation);
+
+    // One-hop: the entity `observation` describes — the member holding entityRole. Null if none found.
+    public static Handle? EntityOfObservation(this IHypergraphQuery graph, Handle observation, byte entityRole);
+
+    // One-hop: `observation`'s immediate predecessor, or null at genesis.
+    public static Handle? PreviousObservation(this IHypergraphQuery graph, Handle observation, byte previousRole);
+
+    // Lazy, newest → oldest, starting at `latest` inclusive. Throws InvalidOperationException on a
+    // detected cycle — a well-formed chain (built only via RecordObservation) never revisits a vertex.
+    public static IEnumerable<Handle> ObservationHistory(this IHypergraphQuery graph, Handle latest, byte previousRole);
+}
+```
+
+Each observation is a reified edge-vertex (spec §7 pattern 12, "edges as vertices," applied to time),
+incident to the entity it describes and, except at genesis, to its immediate predecessor — a
+backward-linked list. Walking is newest → oldest only (a backward-linked list can't walk forward
+without buffering the whole chain), and lazy (`yield return`), so a caller can stop early without
+materializing the whole chain. `[verified:src=src/Topos.Hypergraph.Living/ObservationChain.cs]`
+
+**No `FindLatestObservation` method, by design.** "Latest" has no topology-only answer without
+either an O(n) scan or trusting timestamps as an ambiguous tie-breaker; track the head as an
+ordinary `PropertyKey<Handle>` on the entity instead (see `USAGE_PATTERNS.md` Pattern 10) — zero new
+API surface, and it round-trips through `Topos.Hypergraph.Persistence` for free since it's just
+another property.
+
+**No library-shipped role enum**, matching `DirectedTraversal`'s exact style — `entityRole`/
+`previousRole` are plain `byte`; the library takes no position on what they mean.
+`USAGE_PATTERNS.md` Pattern 10 shows a documentation-only example enum, the same status as the
+README's `TripRole`.
+
+`RecordObservation`/`RecordedAt` require a concrete `HypergraphKernel` (property reads/writes aren't
+on `IHypergraphQuery`); `EntityOfObservation`/`PreviousObservation`/`ObservationHistory` are
+`IHypergraphQuery`-typed and work over a `FilteredView`/`UnionView` too — same split
+`DirectedTraversal` vs. `RoleExtensions.AddIncidence<TRole>` already uses.
+
+Marking an observation dormant (`HypergraphKernel.SetDormant`) does **not** remove it from
+`ObservationHistory` walks — Invariant 1 (dormant vertices are tombstoned, never deleted) means
+dormancy and history are orthogonal concerns. Truncate the walk itself (`.TakeWhile(...)`) to stop
+early instead.
+
+Worked example: `samples/Topos.Samples.ChatMemory.RecordFactStatusChange` / `.FactStatusHistory`.
+`[verified:src=samples/Topos.Samples.ChatMemory/ChatMemory.cs]`
 
 ---
 

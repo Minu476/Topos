@@ -23,7 +23,7 @@
          docs/DECISIONS.md 2026-08-03 "NUGET VERSION SCHEME CORRECTED". The milestone number
          stays 8 (this package's code is unchanged since M8); only the base version moves, which
          is what clears the already-published 0.1.0-m8. -->
-    <Version>0.2.0-m.8</Version>
+    <Version>0.2.0-m.13</Version>
     <!-- License: SPDX expression. NuGet.org renders this; no file-bundling needed. -->
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- Source repo: lets consumers trace the package back to this code. -->
