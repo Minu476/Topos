@@ -57,8 +57,11 @@ they compile against.** Results against current HEAD:
   the commit the packages were built from), marked Latest. The 2026-08-03 `0.2.0-m.11` publish
   (`1c77bed`) never got a tag or release; that is left as is. The user docs (README,
   Documentation, GETTING_STARTED, AGENTS) were refreshed for Living and the 353-test count in
-  `c84d36b`. `docs/Documentation.{html,pdf}` are untracked build artifacts and were **not**
-  rebuilt.
+  `c84d36b`. `docs/Documentation.{html,pdf}` (git-ignored build artifacts) were rebuilt
+  2026-12-09 via `.pdf-venv/bin/python docs/build_pdf.py`: 50 pages, 58 working internal links.
+  The build's broken-anchor check caught two stale TOC links, fixed in `634b986`: §1.1, renamed in
+  `c84d36b`, and §6.3, which said "18 tools" where the heading says 22. **Rebuild the PDF after
+  any `Documentation.md` edit.** Its broken-anchor warning is the quickest TOC check.
 - Run the oracle suites with Docker up.
 - Drop one of the duplicate 1.4 MB PNGs from `f124084` (`docs/hindsight_image.png` /
   `docs/image.png`).
