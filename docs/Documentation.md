@@ -20,7 +20,7 @@
 
 - [Overview](#overview)
 - [1. Installation](#1-installation)
-  - [1.1 From NuGet (recommended, once published)](#11-from-nuget-recommended-once-published)
+  - [1.1 From NuGet (recommended)](#11-from-nuget-recommended)
   - [1.2 From source (works today)](#12-from-source-works-today)
 - [2. Concepts — the mental model](#2-concepts-the-mental-model)
   - [2.1 What Topos is](#21-what-topos-is)
@@ -59,7 +59,7 @@
 - [6. MCP server — agent tool-calling](#6-mcp-server-agent-tool-calling)
   - [6.1 What it is](#61-what-it-is)
   - [6.2 Wire it into an agent](#62-wire-it-into-an-agent)
-  - [6.3 The 18 tools](#63-the-18-tools)
+  - [6.3 The 22 tools](#63-the-22-tools)
   - [6.4 A worked example: agent builds and queries a hyperedge](#64-a-worked-example-agent-builds-and-queries-a-hyperedge)
   - [6.5 What's deliberately not exposed](#65-whats-deliberately-not-exposed)
   - [6.6 State lifetime and limitations](#66-state-lifetime-and-limitations)
